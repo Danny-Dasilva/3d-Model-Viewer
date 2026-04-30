@@ -2215,16 +2215,29 @@ function PartPreview({ part }) {
     container.appendChild(renderer.domElement);
     scene.add(group);
 
-    addBox(group, {
-      position: [0, 0, 0],
-      size: [width, height, depth],
-      material: "wirePanel"
-    }, "wire");
-
-    // Pull holes only on door/drawer fronts. Inset so they read as holes, not buttons.
     if (part.role === "door-front" || part.role === "drawer-front") {
-      addSmallBore(group, -width * 0.22, height * 0.32, depth / 2 + 0.0005, "wire");
-      addSmallBore(group, width * 0.22,  height * 0.32, depth / 2 + 0.0005, "wire");
+      // Real through-holes on the panel — for door-front, only one hole near
+      // an inner edge. For drawer-front, two holes flanking center.
+      const previewHoleR = Math.max(0.012, Math.min(width, height) * 0.025);
+      const holes = part.role === "drawer-front"
+        ? [
+            { x: -width * 0.18, y: height * 0.30, radius: previewHoleR },
+            { x:  width * 0.18, y: height * 0.30, radius: previewHoleR }
+          ]
+        : [
+            { x: width * 0.32, y: 0, radius: previewHoleR }
+          ];
+      addPanelWithHoles(group, {
+        position: [0, 0, 0],
+        size: [width, height, depth],
+        material: "wirePanel"
+      }, holes, "wire");
+    } else {
+      addBox(group, {
+        position: [0, 0, 0],
+        size: [width, height, depth],
+        material: "wirePanel"
+      }, "wire");
     }
 
     // Frame the panel comfortably: distance scales with the panel's longest dimension
@@ -3132,19 +3145,17 @@ function buildDoorPanel(colGroup, opts) {
 
   // Place the panel so its hinge edge aligns with the group's origin.
   const localX = side === "left" ? panelW / 2 : -panelW / 2;
-  addBox(doorGroup, {
+  // Single pull bore near the inner (free) edge of the door, mid-height.
+  // Hole position is in PANEL-LOCAL coords (panel center = origin), so it's
+  // ±(panelW/2 - inset) regardless of which side the panel sits at.
+  const inset = cfg.pullHoleEdgeInset;
+  const holePanelX = side === "left" ? (panelW / 2 - inset) : -(panelW / 2 - inset);
+  const doorHoleR = 0.012;
+  addPanelWithHoles(doorGroup, {
     position: [localX, 0, 0],
     size: [Math.max(panelW, 0.02), panelH, panelT],
     material: "yellow"
-  }, mode);
-
-  // Single pull bore near the inner (free) edge of the door, mid-height.
-  const inset = cfg.pullHoleEdgeInset;
-  const boreLocalX = side === "left"
-    ? localX + (panelW / 2 - inset)
-    : localX - (panelW / 2 - inset);
-  // Slight +Z so it sits on the front face of the panel.
-  addSmallBore(doorGroup, boreLocalX, 0, panelT / 2 + 0.001, mode);
+  }, [{ x: holePanelX, y: 0, radius: doorHoleR }], mode);
 }
 
 function renderShelf(colGroup, ctx) {
@@ -3167,6 +3178,71 @@ function renderShelf(colGroup, ctx) {
     size: [W - 2 * t, t, D - cfg.backPanelInset],
     material: "green"
   }, mode);
+}
+
+function addPanelWithHoles(parent, spec, holes, mode) {
+  // Like addBox but produces an ExtrudeGeometry with circular through-holes
+  // punched in the front face. Holes are real geometry — the side-wall
+  // material wraps the hole interior so you see the drilled cylinder, and
+  // light passes through to whatever is behind. Use this for door fronts and
+  // drawer fronts that have pull bores.
+  const [w, h, t] = spec.size;
+  const shape = new THREE.Shape();
+  shape.moveTo(-w / 2, -h / 2);
+  shape.lineTo(w / 2, -h / 2);
+  shape.lineTo(w / 2, h / 2);
+  shape.lineTo(-w / 2, h / 2);
+  shape.lineTo(-w / 2, -h / 2);
+
+  for (const hole of holes) {
+    const path = new THREE.Path();
+    path.absarc(hole.x, hole.y, hole.radius, 0, Math.PI * 2, true);
+    shape.holes.push(path);
+  }
+
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: t,
+    bevelEnabled: false,
+    curveSegments: 24
+  });
+  // ExtrudeGeometry extrudes from z=0 to z=t; recenter so the panel straddles
+  // the requested position[2] just like BoxGeometry does.
+  geometry.translate(0, 0, -t / 2);
+
+  let materials;
+  if (mode === "wire") {
+    materials = new THREE.MeshBasicMaterial({
+      color: spec.material === "wirePanel" ? "#241a12" : "#171111",
+      transparent: true,
+      opacity: spec.material === "wirePanel" ? 0.12 : 0.035,
+      depthWrite: false
+    });
+  } else {
+    // ExtrudeGeometry exposes 2 material groups: 0 = front+back cap faces,
+    // 1 = side walls (including the inside walls of every hole). Pin lit
+    // amber to the cap and a darker shadow tone to the walls so holes read
+    // as dark drilled cylinders.
+    const { lit, shadow } = getFaceMaterials(spec.material);
+    materials = [lit, shadow];
+  }
+
+  const mesh = new THREE.Mesh(geometry, materials);
+  mesh.position.set(spec.position[0], spec.position[1], spec.position[2]);
+  mesh.castShadow = mode === "solid";
+  parent.add(mesh);
+
+  if (mode === "wire") {
+    const edgeGeometry = new THREE.EdgesGeometry(geometry, 1);
+    const edgeMaterial = new THREE.LineBasicMaterial({
+      color: palette.amber,
+      transparent: true,
+      opacity: 0.94
+    });
+    const edges = new THREE.LineSegments(edgeGeometry, edgeMaterial);
+    mesh.add(edges);
+  }
+
+  return mesh;
 }
 
 function addBox(parent, spec, mode) {
@@ -3219,14 +3295,20 @@ function addDrawer(parent, x, y, frontZ, width, height, depth, mode, openOffset)
   drawerGroup.userData = { kind: "drawer", maxOffset: openOffset };
   parent.add(drawerGroup);
 
-  // Drawer face (positions are LOCAL to drawerGroup, no openOffset added).
-  addBox(
+  // Drawer face with through-drilled pull holes. Holes are passed in
+  // panel-local coordinates (panel center = origin in mesh frame).
+  const drawerHoleR = 0.012;
+  addPanelWithHoles(
     drawerGroup,
     {
       position: [x, y, frontZ + 0.04],
       size: [width, height, 0.08],
       material: "yellow"
     },
+    [
+      { x: -width * 0.09, y: height * 0.12, radius: drawerHoleR },
+      { x:  width * 0.09, y: height * 0.12, radius: drawerHoleR }
+    ],
     mode
   );
   // Drawer body — recessed deeply enough that it's hidden inside the cabinet
@@ -3240,8 +3322,6 @@ function addDrawer(parent, x, y, frontZ, width, height, depth, mode, openOffset)
     },
     mode
   );
-  addSmallBore(drawerGroup, x - width * 0.09, y + height * 0.12, frontZ + 0.095, mode);
-  addSmallBore(drawerGroup, x + width * 0.09, y + height * 0.12, frontZ + 0.095, mode);
 }
 
 function addDoorPair(parent, centerX, y, frontZ, width, height, mode, openAmount) {
