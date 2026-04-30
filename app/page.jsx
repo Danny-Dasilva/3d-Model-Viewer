@@ -1620,6 +1620,10 @@ function ThreeCabinet({
   const projectsRef = useRef(projects);
   const renderModeRef = useRef(renderMode);
   const splitRef = useRef(split);
+  // Refs to the two pre-built dot grids; the rebuild useEffect (different
+  // closure scope) reads them to toggle .visible when renderMode flips.
+  const groundSolidRef = useRef(null);
+  const groundWireRef = useRef(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1629,7 +1633,12 @@ function ThreeCabinet({
     const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     const group = new THREE.Group();
-    const ground = createDotGrid(12, 0.32);
+    // Build BOTH dot grids at init; toggle .visible based on renderMode each
+    // rebuild. Avoids per-mode geometry churn (no dispose/rebuild on flip).
+    const groundSolid = createDotGrid(12, 0.32, "solid");
+    const groundWire = createDotGrid(12, 0.32, "wire");
+    groundSolidRef.current = groundSolid;
+    groundWireRef.current = groundWire;
     const shadowPlane = createShadowPlane();
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -1656,7 +1665,11 @@ function ThreeCabinet({
     scene.add(keyLight);
     scene.add(group);
     scene.add(shadowPlane);
-    scene.add(ground);
+    scene.add(groundSolid);
+    scene.add(groundWire);
+    // Initial visibility — wire grid hidden until renderMode flips. The
+    // rebuild useEffect (where scene.background flips) toggles these.
+    groundWire.visible = false;
 
     camera.position.set(4.8, 3.2, 5.2);
     camera.lookAt(0, 1.2, 0);
@@ -1692,7 +1705,7 @@ function ThreeCabinet({
           fromTgt: controls.target.clone(),
           toTgt: pose.target.clone(),
           t0: performance.now(),
-          dur: 500
+          dur: 700
         };
         return;
       }
@@ -1814,7 +1827,8 @@ function ThreeCabinet({
       cancelAnimationFrame(frameRef.current);
       controls.dispose();
       disposeObject(group);
-      disposeObject(ground);
+      disposeObject(groundSolid);
+      disposeObject(groundWire);
       renderer.dispose();
       renderer.domElement.remove();
       cameraRef.current = null;
@@ -1973,6 +1987,9 @@ function ThreeCabinet({
     const isWire = renderMode === "wire";
     scene.background = new THREE.Color(isWire ? palette.black : palette.bg);
     renderer.setClearColor(isWire ? palette.black : palette.bg, 1);
+    // Toggle dot-grid visibility (no dispose/rebuild — both were built at init).
+    if (groundSolidRef.current) groundSolidRef.current.visible = !isWire;
+    if (groundWireRef.current) groundWireRef.current.visible = isWire;
 
     // Tween camera to a pose that fits the whole composition.
     // Synchronize: camera + scale.x + scale.y all start at the same `now`
@@ -2010,7 +2027,6 @@ function PartPreview({ part }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(renderer.domElement);
     scene.add(group);
-    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
 
     addBox(group, {
       position: [0, 0, 0],
@@ -2137,17 +2153,22 @@ function renderColumnCarcass(colGroup, column, cfg, mode) {
   const tb = cfg.backPanelThickness;
   const D = cfg.depth;
   const H = interior + 2 * t; // total outer height
+  // Side panels overhang forward of the carcass front face by `sidePanelOverhang`.
+  // They translate +Z by half the overhang and grow length (Z-axis) by the full overhang.
+  const sideOver = cfg.sidePanelOverhang || 0;
+  const sideD = D + sideOver;
+  const sideZ = sideOver / 2;
 
   // Left side (vertical-yz plane), full outer height.
   addBox(colGroup, {
-    position: [-W / 2 + t / 2, H / 2, 0],
-    size: [t, H, D],
+    position: [-W / 2 + t / 2, H / 2, sideZ],
+    size: [t, H, sideD],
     material: "blue"
   }, mode);
   // Right side.
   addBox(colGroup, {
-    position: [W / 2 - t / 2, H / 2, 0],
-    size: [t, H, D],
+    position: [W / 2 - t / 2, H / 2, sideZ],
+    size: [t, H, sideD],
     material: "blue"
   }, mode);
   // Bottom deck (horizontal-xz), inset between sides.
@@ -2192,60 +2213,63 @@ function renderColumnModules(colGroup, column, cfg, mode, openAmount) {
 }
 
 function renderDrawer(colGroup, ctx) {
-  // Single drawer module: amber face panel + tan body interior + 2 pull bores.
-  // The whole drawer is wrapped in a Group that animates +Z on open, exactly
-  // like the pre-M2 addDrawer() helper. userData.kind="drawer" + maxOffset
-  // is consumed by applyOpenAmount.
+  // Drawer module: when drawerCount > 1, subdivide the module's allocated
+  // Y range into N stacked drawer sub-units (bottom-to-top), each with its
+  // own animated drawerGroup, amber face, tan body, and pair of pull bores.
+  // 2D and 3D must agree: the closet starter has columns with drawerCount=2
+  // — both views must show 2 stacked drawer faces.
   const { module: m, column, cfg, y, mode, openAmount } = ctx;
   const W = column.width;
   const t = cfg.panelThickness;
   const D = cfg.depth;
   const reveal = cfg.frontReveal;
 
-  // Drawer face dimensions (subtract reveal on every edge).
+  const drawerCount = Math.max(1, Math.floor(m.drawerCount || 1));
+  const subHeight = m.height / drawerCount;
+  // Drawer max travel = depth - drawerDepthInset on each end (back gap + front gap).
+  const maxOffset = Math.max(0.05, D - 2 * cfg.drawerDepthInset);
   const frontW = W - 2 * reveal - 2 * t; // inside the column sides
-  const frontH = m.height - 2 * reveal;
   const frontT = t; // panel thickness
-  const faceCenterY = y + m.height / 2;
-  // Front face Z at the front of the carcass.
   const faceZ = D / 2 - frontT / 2 - cfg.frontClearance;
 
-  // Drawer max travel = depth - drawerDepthInset on each end (back gap + front gap).
-  // Use D - 2*drawerDepthInset, similar to old behavior of pulling halfway out.
-  const maxOffset = Math.max(0.05, D - 2 * cfg.drawerDepthInset);
+  for (let i = 0; i < drawerCount; i++) {
+    const subY = y + i * subHeight; // bottom of this sub-drawer's Y range
+    const frontH = subHeight - 2 * reveal;
+    const faceCenterY = subY + subHeight / 2;
 
-  // Wrap the drawer in a group at the openAmount=1 z-position; applyOpenAmount
-  // re-writes node.position.z to maxOffset * current openAmount each frame.
-  const drawerGroup = new THREE.Group();
-  drawerGroup.position.set(0, 0, maxOffset * openAmount);
-  drawerGroup.userData = { kind: "drawer", maxOffset };
-  colGroup.add(drawerGroup);
+    // Each sub-drawer wraps in its own group so applyOpenAmount animates
+    // them independently (and uniformly — they share maxOffset).
+    const drawerGroup = new THREE.Group();
+    drawerGroup.position.set(0, 0, maxOffset * openAmount);
+    drawerGroup.userData = { kind: "drawer", maxOffset };
+    colGroup.add(drawerGroup);
 
-  // Drawer face (amber).
-  addBox(drawerGroup, {
-    position: [0, faceCenterY, faceZ],
-    size: [frontW, frontH, frontT],
-    material: "yellow"
-  }, mode);
+    // Drawer face (amber).
+    addBox(drawerGroup, {
+      position: [0, faceCenterY, faceZ],
+      size: [frontW, Math.max(frontH, 0.02), frontT],
+      material: "yellow"
+    }, mode);
 
-  // Drawer body — tan interior box, recessed inside the carcass when closed.
-  const bodyW = frontW - 2 * cfg.drawerInnerInset;
-  const bodyH = frontH - cfg.drawerBottomInset - cfg.drawerSlidesReserve;
-  const bodyD = D - cfg.drawerDepthInset - frontT - cfg.frontClearance;
-  const bodyCenterY = faceCenterY - cfg.drawerSlidesReserve / 2;
-  const bodyCenterZ = faceZ - frontT / 2 - bodyD / 2 - 0.001;
-  addBox(drawerGroup, {
-    position: [0, bodyCenterY, bodyCenterZ],
-    size: [Math.max(bodyW, 0.05), Math.max(bodyH, 0.04), Math.max(bodyD, 0.05)],
-    material: mode === "wire" ? "wirePanel" : "tan"
-  }, mode);
+    // Drawer body — tan interior box, recessed inside the carcass when closed.
+    const bodyW = frontW - 2 * cfg.drawerInnerInset;
+    const bodyH = frontH - cfg.drawerBottomInset - cfg.drawerSlidesReserve;
+    const bodyD = D - cfg.drawerDepthInset - frontT - cfg.frontClearance;
+    const bodyCenterY = faceCenterY - cfg.drawerSlidesReserve / 2;
+    const bodyCenterZ = faceZ - frontT / 2 - bodyD / 2 - 0.001;
+    addBox(drawerGroup, {
+      position: [0, bodyCenterY, bodyCenterZ],
+      size: [Math.max(bodyW, 0.05), Math.max(bodyH, 0.04), Math.max(bodyD, 0.05)],
+      material: mode === "wire" ? "wirePanel" : "tan"
+    }, mode);
 
-  // 2 pull bores on the drawer face, paired horizontally near the top edge.
-  const boreY = faceCenterY + frontH / 2 - cfg.pullHoleEdgeInset;
-  const boreZ = faceZ + frontT / 2 + 0.001;
-  const halfPair = cfg.pullHolePairGap / 2;
-  addSmallBore(drawerGroup, -halfPair, boreY, boreZ, mode);
-  addSmallBore(drawerGroup,  halfPair, boreY, boreZ, mode);
+    // 2 pull bores on the drawer face, paired horizontally near the top edge.
+    const boreY = faceCenterY + frontH / 2 - cfg.pullHoleEdgeInset;
+    const boreZ = faceZ + frontT / 2 + 0.001;
+    const halfPair = cfg.pullHolePairGap / 2;
+    addSmallBore(drawerGroup, -halfPair, boreY, boreZ, mode);
+    addSmallBore(drawerGroup,  halfPair, boreY, boreZ, mode);
+  }
 }
 
 function renderDoors(colGroup, ctx) {
@@ -2538,11 +2562,15 @@ function edgeFor(material) {
   return colors[material] || "#222";
 }
 
-function createDotGrid(size, step) {
+function createDotGrid(size, step, mode = "solid") {
   const positions = [];
   const colors = [];
-  const bg = new THREE.Color(palette.bg);
-  const dot = new THREE.Color("#cdc8c2");
+  // In solid mode, dots fade from a warm tan toward the medium-gray bg.
+  // In wire mode, dots fade from a faint amber tint toward palette.black so
+  // the floor reads as deep matte black with a subtle warm center glow.
+  const isWire = mode === "wire";
+  const bg = new THREE.Color(isWire ? palette.black : palette.bg);
+  const dot = new THREE.Color(isWire ? "#3a2a16" : "#cdc8c2");
   const radius = size * 0.5;
   // Smooth radial fade: 1 at origin → 0 beyond `radius`. Lerps the dot color
   // toward the background color so dots near the edge dissolve into the floor.
