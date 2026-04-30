@@ -1,0 +1,45 @@
+{
+  "task": "Fix-round 1: animate the piece, not a new square",
+  "assertion": "VAL-D1",
+  "result": "success",
+  "implemented": "Removed phantom dashed preview block; live elevation diagram grows during top-drag via fractional previewRows passed to getElevationBlocks; 3D cabinet group scale.y tweens 700ms easeInOut from oldH/newH bbox ratio to 1 in sync with camera tween; floor-pinned via local-origin scaling on bottom-anchored geometry; .elevation-block now has 140ms top/left/width/height transitions for live diagram lerp and snap-back; drawers branch parameterized so structure uses committed rowsBase while outline scales with previewRows.",
+  "remaining": "",
+  "tests": null,
+  "checks": [
+    {
+      "name": "dev_log_no_compile_error",
+      "command": "tail -10 /tmp/cabinet-dev.log",
+      "expected": "no 'Failed to compile' lines",
+      "result": "pass — last 10 lines show only ✓ Compiled and GET / 200"
+    },
+    {
+      "name": "page_js_served",
+      "command": "curl -s -o /dev/null -w '%{http_code} | %{content_type}\\n' http://localhost:3010/_next/static/chunks/app/page.js",
+      "expected": "200 | application/javascript",
+      "result": "pass — 200 | application/javascript; charset=UTF-8"
+    },
+    {
+      "name": "root_served",
+      "command": "curl -s -o /dev/null -w '%{http_code}\\n' http://localhost:3010/",
+      "expected": "200",
+      "result": "pass — 200"
+    }
+  ],
+  "bloks_used": [],
+  "corrections": [
+    "Original brief said 'animate a new square' was wrong — fix removes phantom rectangle entirely; only the real elevation diagram grows during drag.",
+    "Spec mentioned per-cabinet scale.y tween but animate loop applies one shared scale; resolved by capturing scaleFrom from the FIRST changed cabinet in the rebuild useEffect (single uniform tween across all cabinet groups, simpler and matches the visual intent of 'the piece grows into place')."
+  ],
+  "discoveries": [
+    "Cabinet sub-groups already had userData.kind = 'cabinet' set in the rebuild useEffect — no userData wiring needed.",
+    "Cabinet geometry built bottom-anchored at y=0, so scaling .scale.y around local origin naturally pins the floor without needing a proxy group.",
+    "Per-template builders (sideTable, chest, openCloset, closet) already handle fractional rows correctly because they compute extra = max(0, r - defaultRows) and use it linearly.",
+    "Drawers branch was the only one with absolute fixed-position drawer cells; rewrote it to anchor cells to outline-bottom while letting outline grow from previewRows."
+  ],
+  "issues": [],
+  "conventions": [
+    "previewRows is the only new prop signature for getElevationBlocks — defaults to layout.rows when undefined to keep call-site backward compatibility.",
+    "Cabinet scale tween reuses the existing easeInOut closure in the animate IIFE; no new shared utility needed.",
+    "Both tweens (camera + scale) launched at the same performance.now() with identical 700ms duration for visual lockstep."
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "task": "Card on video drag behavior — how a drag is initiated, what visual feedback appears DURING the drag, what threshold commits vs cancels, and what animation runs on commit/cancel",
+  "assertion": "VAL-R1",
+  "result": "success",
+  "implemented": "Drag behavior fully sourced from video frames n69–n72 (30fps) + page.jsx:530–813 + globals.css:348–406,880–905. Top handle drag on Side Table template: handle follows pointer 1:1 with transition:none, preview block (2px dashed amber, 8% fill) grows continuously from drag edge at 4px onset, 3D right pane only updates on commit (pointerup). THRESHOLD=36px outward; click (<4px slop) also commits. Cancel = mid-range drag (5-36px) or pointercancel; handle snaps back with 140ms CSS spring. No escape-key cancel. No 3D live preview.",
+  "remaining": "Left/right handle drag not demonstrated in video (only top handle shown). Escape-key cancel path not implemented in current code.",
+  "tests": null,
+  "checks": [
+    {
+      "action": "Read hires_n69.png - rest state baseline",
+      "observed": "Side Table split view, top handle at screen y≈213 (x=200), color srgb(252,183,18) = #f5c623 (amber-bright). Left panel shows 3 handles (top, left, right), no bottom handle."
+    },
+    {
+      "action": "Read hires_n70.png - mid-drag frame",
+      "observed": "Cursor blurred (motion), top handle moved to y≈200 (13px up from rest). Elevation outline top border shifted from y=235 (n69) to y=220 (n70). 3D right pane geometry unchanged. No wide dashed preview border detectable (too faint in JPEG compression at 8% opacity fill)."
+    },
+    {
+      "action": "Read hires_n71.png - at-threshold frame",
+      "observed": "Handle moved to y≈177 (~36px up from rest = exactly THRESHOLD). Handle still shows amber-bright color srgb(249-255, 180-190, 0-13) — NOT is-armed pale yellow #fff3a6, consistent with past = (distance > 36) being false at exactly 36px."
+    },
+    {
+      "action": "Read hires_n72.png - commit frame",
+      "observed": "3D right pane shows taller cabinet with additional shelf row. Elevation diagram has grown proportionally. Handle back to rest position (y≈213). Cursor at top-left area moving away."
+    },
+    {
+      "action": "pixel-sample hires_n70 at y=220 x=165-248",
+      "observed": "srgb(232,185,15) spanning full elevation width — this is the elevation outline top border, moved up 15px from y=235 rest position, confirming drag at distance≈15px."
+    },
+    {
+      "action": "Read page.jsx:530-623",
+      "observed": "THRESHOLD=36, CLICK_SLOP=4. commit = !moved || distance > THRESHOLD. onMove sets dragRef + setDrag (no onLayoutChange). onUp calculates final distance and calls handleLayoutChange only if commit=true. onCancel/pointercancel = instant reset."
+    },
+    {
+      "action": "Read globals.css:348-394",
+      "observed": ".plus-handle: cursor:grab, background:#f5c623, 26x26px circle. .plus-handle.is-dragging: cursor:grabbing, transition:none!important, filter:drop-shadow(0 0 8px rgba(245,198,35,0.55)). .plus-handle.is-armed: background:#fff3a6."
+    },
+    {
+      "action": "Read globals.css:894-905",
+      "observed": ".elevation-block.preview: border:2px dashed #e0ad18, background:rgba(245,198,35,0.08), transition:80ms. .elevation-block.preview.is-armed: border:2px solid #f5c623, background:rgba(245,198,35,0.20)."
+    },
+    {
+      "action": "Read page.jsx:766-783 (ElevationDiagram previewBlock)",
+      "observed": "top dir: {x:6, y:17-pct, w:88, h:pct} where pct=min(16, distance/4). left dir: {x:6-pct, y:17, w:pct, h:64} where pct=min(6, distance/6). right: mirror of left."
+    },
+    {
+      "action": "Compare 3D pane n69/n70/n71 at x=640",
+      "observed": "Pixel values differ only due to continuous camera orbit animation (not structural). No geometry change between n69 and n71. Geometry changes in n72 = scene rebuild on commit."
+    },
+    {
+      "action": "Check caption badge position n69 vs n74",
+      "observed": "n69: caption 'A · 0.5m' at y≈490. n74 (after row commit): caption badge at y≈555–575. ~70px shift downward as elevation diagram reflowed with new row."
+    }
+  ],
+  "bloks_used": [],
+  "corrections": [
+    {
+      "prior_claim": "frame-inventory: 'Cursor moves over plus handles' in frames f12_028-035",
+      "correction": "The cursor is NOT interacting with handles in 028-035 — it moves from top area down/away. The actual drag occurs in the video between 30fps frames n69-n71 (≈f12_028 equivalent). The cursor was near the upper part of the elevation in 028, not on the handle."
+    }
+  ],
+  "discoveries": [
+    {
+      "lib": "cabinet-design-view-drag",
+      "finding": "THRESHOLD=36px outward movement. Click (<4px slop) also commits. No escape-key cancel. Cancel = mid-range drag (5–36px) at pointerup → instant handle snap-back via 140ms CSS transition.",
+      "bloks_cmd": "bloks new card 'drag-commit-threshold-36px' --tags cabinet,design-view,drag"
+    },
+    {
+      "lib": "cabinet-design-view-drag",
+      "finding": "Preview block is CSS elevation-block.preview: 2px dashed amber border + rgba(245,198,35,0.08) fill. Too faint to see in compressed video. Grows continuously from 4px of drag (no discrete steps). Transitions to solid border + 20% fill when past threshold.",
+      "bloks_cmd": "bloks new card 'drag-preview-block-style' --tags cabinet,design-view,drag"
+    },
+    {
+      "lib": "cabinet-design-view-drag",
+      "finding": "3D right pane does NOT update live during drag. onLayoutChange is called only in onUp (pointerup). After commit: instant scene rebuild (clearGroup + buildTemplate). No tween on 3D geometry change.",
+      "bloks_cmd": "bloks new card 'drag-3d-no-live-preview' --tags cabinet,design-view,drag,3d"
+    },
+    {
+      "lib": "cabinet-design-view-drag",
+      "finding": "is-armed visual (handle turns #fff3a6 pale yellow, preview turns solid border) triggers at distance > 36px. At exactly 36px: past=false, no armed state. Armed state signals the user that release will commit.",
+      "bloks_cmd": "bloks new card 'drag-is-armed-visual-cue' --tags cabinet,design-view,drag"
+    },
+    {
+      "lib": "cabinet-design-view-drag",
+      "finding": "Only TOP handle drag is demonstrated in the reference video. Left/right handle drags (insert cabinet to left/right) exist in code but are not shown. Top drag adds a row (max 6 rows). Left/right drags call onInsertCabinet.",
+      "bloks_cmd": "bloks new card 'drag-top-only-shown-in-video' --tags cabinet,design-view,drag"
+    }
+  ],
+  "issues": [
+    {
+      "severity": "low",
+      "description": "No escape-key cancel for in-progress drag. Only pointercancel and mid-range pointerup cancel the drag.",
+      "location": "page.jsx:567–609"
+    }
+  ],
+  "conventions": [
+    "Drag state stored in both dragRef (for window listener closure) and React state drag (for re-render). Dual-storage pattern prevents stale closure values.",
+    "THRESHOLD (36px) and CLICK_SLOP (4px) are module-level constants, not CSS vars.",
+    "previewBlock uses % coordinates relative to .elevation container (not viewport).",
+    "is-dragging removes transitions; is-armed adds visual commit cue without removing transitions."
+  ]
+}

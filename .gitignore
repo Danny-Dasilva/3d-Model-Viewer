@@ -1,0 +1,7 @@
+node_modules/
+.next/
+.DS_Store
+*.log
+.claude/cache/
+.playwright-mcp/
+continuum/madera-fidelity/captured-2026-04-30/

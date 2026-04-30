@@ -1,0 +1,69 @@
+{
+  "phase": "M2",
+  "task": "module-type-renderer",
+  "result": "complete",
+  "summary": "Replaced 5 template-specific 3D builders + buildTemplate dispatch with a single universal buildColumns() renderer driven by the Madera schema (project.columns[] + project.config). ThreeCabinet now consumes projects[] instead of legacy cabinets[]. Open/close animation invariants preserved.",
+  "files_modified": [
+    "app/page.jsx"
+  ],
+  "files_added": [
+    ".claude/cache/agents/madera-fidelity/m2-impl/output.md",
+    "continuum/autonomous/madera-fidelity/reports/m2-impl.json"
+  ],
+  "functions_deleted": [
+    "buildTemplate",
+    "buildDrawers",
+    "buildChest",
+    "buildOpenCloset",
+    "buildCloset",
+    "buildSideTable",
+    "estimateCabinetWidth"
+  ],
+  "functions_added": [
+    "buildColumns",
+    "columnInteriorHeight",
+    "renderColumnCarcass",
+    "renderColumnModules",
+    "renderDrawer",
+    "renderDoors",
+    "renderSingleDoor",
+    "buildDoorPanel",
+    "renderShelf",
+    "estimateProjectWidth",
+    "estimateProjectHeight"
+  ],
+  "functions_modified": [
+    "ThreeCabinet (prop cabinets→projects, ref cabinetsRef→projectsRef, rebuild useEffect now calls buildColumns)",
+    "defaultPoseFor (now takes projects, computes camera from real-meter bbox)",
+    "Home (JSX: <ThreeCabinet projects={projects}/> instead of cabinets={legacyCabinets})"
+  ],
+  "validation": {
+    "dev_log": "Compiled cleanly, no Failed to compile",
+    "page_chunk_mime": "200 | application/javascript",
+    "home_status": 200,
+    "old_builder_grep_count": 0,
+    "new_renderer_grep_count": 15,
+    "all_5_gates": "pass"
+  },
+  "animation_invariants": {
+    "drawer_userdata": "{ kind: 'drawer', maxOffset: cfg.depth - 2*cfg.drawerDepthInset }",
+    "door_userdata": "{ kind: 'door', maxAngle: ±π*0.48 (left=-, right=+) }",
+    "applyOpenAmount_unchanged": true
+  },
+  "scene_units_note": "Switched from pre-M2 scaled display units (~2.4x) to real meters (Madera canonical 1 unit = 1 m). defaultPoseFor adapts camera distance from project bbox; lookAt now sits at tallest*0.5 instead of hardcoded y=1.2.",
+  "expected_visual_change": [
+    "Drawers template: 1 col x 4 stacked drawers (was 4 cols x 1 row pre-M1)",
+    "Chest template: 2 cols x 5 drawers each (matches old)",
+    "Open Closet: 5 cols of (bottom drawer + open shelf cavity)",
+    "Closet: 3 cols (pedestal-drawers + center doors-over-doors + pedestal-drawers)",
+    "Side Table: 1 col (bottom doors + top drawer)",
+    "All cabinets visibly smaller in scene (real meters); camera frames correctly via defaultPoseFor"
+  ],
+  "kept_for_later_phases": [
+    "legacyAdapt + DEFAULT_LAYOUTS + getElevationBlocks* + ElevationDiagram (M3 owns elevation editor rewrite)",
+    "DesignPanel still receives legacyActive.layout for 2D diagram",
+    "updateLayout patches both columns[] and config (M4 will replace with selection panel)"
+  ],
+  "rollback": "snapshot at continuum/madera-fidelity/snapshots/post-M1-page.jsx",
+  "user_action_required": "Click through 5 template buttons; verify Drawers renders as 1x4 (visible change vs pre-M2 4x1), confirm Open/Close animation works on all 5 templates."
+}

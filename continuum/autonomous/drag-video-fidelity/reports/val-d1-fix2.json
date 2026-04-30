@@ -1,0 +1,27 @@
+{
+  "task": "Fix-round 2: bidirectional rows/cols + 3D scale.x tween + builder cols parameterization",
+  "assertion": "VAL-D1",
+  "result": "success",
+  "implemented": "Sign-aware drag commit (grow vs shrink based on distance sign); signed dragPreview.distance; getElevationBlocks accepts and dispatches previewCols to all per-template helpers; chest/openCloset elevation+3D builders parameterized for cols; sideTable/closet bake horizontal width-scale into geometry; estimateCabinetWidth respects layout.cols for all templates; new scale.x tween refs + animate-loop branch + post-rebuild seeding parallel with scale.y; camera + scale.x + scale.y all share a single performance.now() seed for lockstep motion; insertCabinet/removeActive kept callable but unbound from left/right drag.",
+  "remaining": "",
+  "tests": null,
+  "checks": [
+    {"name": "no Failed to compile in /tmp/cabinet-dev.log", "result": "pass"},
+    {"name": "curl /_next/static/chunks/app/page.js -> 200 | application/javascript", "result": "pass"},
+    {"name": "curl / -> 200", "result": "pass"}
+  ],
+  "bloks_used": [],
+  "corrections": [
+    "Removed unused handleInsert closure capture in startDrag (replaced comment notes that insertCabinet stays callable via prop)."
+  ],
+  "discoveries": [
+    "DesignPanel's distance was previously wrapped in Math.max(0, ...) which silently stripped the sign — that was the underlying reason fix1 only handled grow gestures.",
+    "buildSideTable and buildCloset had hard-coded width constants (1.16, 1.9, 0.95, 1.72, 1.75) that needed multiplicative scaling rather than a separate scale.x prop, because the scale.x tween itself targets 1 each commit.",
+    "estimateCabinetWidth was the hidden source of multi-cabinet layout drift on cols changes — without updating it, cabinets would overlap when widened."
+  ],
+  "issues": [],
+  "conventions": [
+    "All five 3D builders now follow the same pattern: read cols from layout, default to DEFAULT_LAYOUTS[template].cols, clamp to a sensible max, then produce geometry centered at x=0 and bottom-anchored at y=0.",
+    "Width-scale tweening uses the SAME measure-and-tween-back-to-1 pattern as height tweening, so any future per-axis tween (e.g. depth) can mirror the same Box3-based pre/post-rebuild measurement."
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "task": "Make the cabinet configurator design-view drag work like the reference video; first via 5 parallel research workers, then user-approved implementation.",
+  "complexity": "multi-feature",
+  "aesthetic": true,
+  "project_root": "/Users/dannydasilva/Documents/personal/cabinet",
+  "milestones": [
+    {"name": "research", "status": "passed", "assertions": ["VAL-R1", "VAL-R2", "VAL-R3", "VAL-R4", "VAL-R5"]},
+    {"name": "spec-approval", "status": "passed", "assertions": ["VAL-A1"]},
+    {"name": "drag-impl", "status": "in_progress", "assertions": ["VAL-D1"]}
+  ],
+  "assertions": [
+    {
+      "id": "VAL-R1",
+      "type": "research",
+      "text": "Card: video drag behavior — initiation, preview, threshold, commit, cancel.",
+      "milestone": "research",
+      "status": "passed",
+      "depends": [],
+      "worker": "scout/ab7dc5b48c28cf9c3",
+      "evidence": ".claude/cache/agents/drag-video-fidelity/val-r1-drag-behavior/output.md"
+    },
+    {
+      "id": "VAL-R2",
+      "type": "research",
+      "text": "Card: design-view visual anatomy — palette, plus-handle shape/size, elevation block style, parameter card style, typography.",
+      "milestone": "research",
+      "status": "passed",
+      "depends": [],
+      "worker": "scout/a4f7eb6cd94e5ef89",
+      "evidence": ".claude/cache/agents/drag-video-fidelity/val-r2-design-anatomy/output.md"
+    },
+    {
+      "id": "VAL-R3",
+      "type": "research",
+      "text": "Card: current-impl audit — page.jsx + globals.css deltas vs video.",
+      "milestone": "research",
+      "status": "passed",
+      "depends": [],
+      "worker": "scout/a0761405dac9778ad",
+      "evidence": ".claude/cache/agents/drag-video-fidelity/val-r3-current-impl-audit/output.md"
+    },
+    {
+      "id": "VAL-R4",
+      "type": "research",
+      "text": "Card: drag motion timing — frame counts, easing, snap, right-pane scaling.",
+      "milestone": "research",
+      "status": "passed",
+      "depends": [],
+      "worker": "scout/a05648a10777b597e",
+      "evidence": ".claude/cache/agents/drag-video-fidelity/val-r4-drag-timing/output.md"
+    },
+    {
+      "id": "VAL-R5",
+      "type": "research",
+      "text": "Card: floorplan + parameter-card detail; handle position semantics; param-to-drag binding.",
+      "milestone": "research",
+      "status": "passed",
+      "depends": [],
+      "worker": "scout/a46b3006202b801c1",
+      "evidence": ".claude/cache/agents/drag-video-fidelity/val-r5-floorplan-params/output.md"
+    },
+    {
+      "id": "VAL-A1",
+      "type": "approval",
+      "text": "User approves the consolidated drag-spec deltas before any code is written.",
+      "milestone": "spec-approval",
+      "status": "passed",
+      "depends": ["VAL-R1", "VAL-R2", "VAL-R3", "VAL-R4", "VAL-R5"],
+      "presentation": "AskUserQuestion",
+      "worker": "orchestrator",
+      "evidence": "AskUserQuestion answers: drag scope = All 4 non-drawers; visual scope = All visual deltas (both Recommended). Spec at continuum/autonomous/drag-video-fidelity/drag-spec.md."
+    },
+    {
+      "id": "VAL-D1",
+      "type": "behavioral",
+      "text": "Drag-on-plus-handle in DesignPanel matches the approved spec — verified via curl 200 on page.js chunk + manual visual confirm at http://localhost:3010 (Drawers wireframe split mode + Side Table top-drag).",
+      "milestone": "drag-impl",
+      "status": "in_progress",
+      "depends": ["VAL-A1"],
+      "presentation": "agent-browser",
+      "worker": null,
+      "evidence": null
+    }
+  ]
+}

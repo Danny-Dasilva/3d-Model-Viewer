@@ -1,0 +1,104 @@
+{
+  "task": "Card on design-view visual anatomy — palette (HEX), plus-handle shape/size/state, elevation block style, parameter card style/values, floorplan diagram, typography. Pixel-sampled from hires PNGs and select f12 frames.",
+  "assertion": "VAL-R2",
+  "result": "success",
+  "implemented": "Complete pixel-sampled anatomy delivered: all HEX color values verified against CSS source and hires_03.png (858x720). Plus handles measured at ~22px rendered diameter (26px CSS), filled amber circles with Lucide Plus(13) dark glyph. Param cards now have stepper UI (−/+ buttons) around a 16px amber value, not the old 38px button. No floorplan view exists in the reference video.",
+  "remaining": "",
+  "tests": null,
+  "checks": [
+    {
+      "action": "Read /Users/dannydasilva/Documents/personal/cabinet/app/globals.css lines 1-16 (CSS variables)",
+      "observed": "--amber: #e0ad18, --amber-bright: #f5c623, --bg: #120d0d, --bg-panel: #171313, --chrome: rgba(25,22,22,0.86)"
+    },
+    {
+      "action": "Read globals.css lines 295-406 (.design-panel, .elevation-block, .plus-handle)",
+      "observed": "Design panel bg: #141211 + gradient. Elevation outline border: 3px solid #f5c623. Drawer/door fill: #f5c623, border: #332507. Plus handle: 26x26px circle, bg #f5c623, color #251b04, shadow 0 4px 12px rgba(0,0,0,0.22)"
+    },
+    {
+      "action": "Read globals.css lines 418-445 (.param-card, .param-card span, .param-card strong)",
+      "observed": "Card bg: #10100f, border: 1px solid rgba(255,255,255,0.05), radius: 6px, padding: 12px 14px, min-height: 92px. Label: #8c8580 11px. Value: #f5c623 amber-bright (in stepper strong: 16px tabular-nums)"
+    },
+    {
+      "action": "Read page.jsx lines 726-757 (ParamCard component)",
+      "observed": "ParamCard renders as div.param-card with span label and div.param-stepper containing − button, strong value, + button. Values: depth 0.45m, thickness 18mm, overhang 20mm."
+    },
+    {
+      "action": "Read page.jsx lines 636-690 (ElevationDiagram render, plus handles)",
+      "observed": "3 plus handles (top/left/right), each <button class='plus-handle $dir'> with <Plus size={13}/>. Top at top:56px, Left at left:12%, Right at right:12%. Drag behavior: pointerdown → pointermove → scale to threshold → commit row/col add."
+    },
+    {
+      "action": "magick hires_03.png pixel sample at (50,300) — design panel bg",
+      "observed": "srgb(24,22,20) = #181614 (JPEG lift of CSS #141211)"
+    },
+    {
+      "action": "magick hires_03.png pixel sample at (600,300) — wireframe panel bg",
+      "observed": "srgb(25,19,18) = #191312 (JPEG lift of CSS #120d0d)"
+    },
+    {
+      "action": "magick hires_03.png vertical scan x=180, y=395-540",
+      "observed": "Yellow fill (>150R) from y=403-428 (drawer block, ~25px tall), dark seam y=429-432 (4px, #361600), yellow fill y=441-532 (door block, ~91px tall). Block border seam = 2×3px CSS border = 6px visual gap."
+    },
+    {
+      "action": "magick hires_03.png horizontal scan y=137, x=190-210",
+      "observed": "Yellow bright (>150R) at x=192-209, width ~17px at midline, outer edges anti-aliased. Plus handle circle diameter ~21-22px measured, consistent with 26px CSS at this render density."
+    },
+    {
+      "action": "magick hires_03.png vertical scan x=200, y=125-160",
+      "observed": "Top plus handle circle: bright yellow y=133-153 = 21px height. Center has dark + icon at y=143 (~#140b09 darkest pixels). Consistent with CSS color:#251b04 for Lucide Plus glyph."
+    },
+    {
+      "action": "magick hires_03.png at (30,35) — title pill background",
+      "observed": "srgb(40,35,34) = #282322. CSS expects rgba(25,22,22,0.86) on #141211 = ~#2b2928. Match within JPEG tolerance."
+    },
+    {
+      "action": "magick hires_03.png at (163,21) — Design button active state",
+      "observed": "srgb(225,223,224) = #e1dfe0 ≈ CSS #f5f2ee (JPEG compressed)"
+    },
+    {
+      "action": "Checked all hires_01-04 and f12_001-039 for floorplan view",
+      "observed": "No top-down floorplan view found. All views are isometric/perspective 3D. No CSS class or JSX component for floorplan exists."
+    }
+  ],
+  "bloks_used": [],
+  "corrections": [
+    {
+      "prior_claim": "design-panel audit stated param card value uses font-size: 38px (from .param-card strong)",
+      "correction": "Code has been updated: ParamCard now uses .param-stepper strong which has font-size: 16px (tabular-nums). The .param-card button > strong rule with 38px exists but is the legacy style no longer used. Active code at page.jsx lines 726-757 renders the stepper version.",
+      "source": "globals.css line 798 (.param-stepper strong), page.jsx line 726"
+    }
+  ],
+  "discoveries": [
+    {
+      "lib": "cabinet-design-view",
+      "finding": "Plus handles are NOW functional drag handles (not ghost-click): pointerDown → pointermove with THRESHOLD commit logic. startDrag() wired at page.jsx lines 540-610.",
+      "bloks_cmd": "bloks new card 'plus-handle-drag-behavior' --tags cabinet,design-view,plus-handle"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "ParamCard is now a stepper (−/+ buttons) not an onClick=onOpenToggle button. Values drive layout state. Old 38px amber strong is dead code.",
+      "bloks_cmd": "bloks new card 'param-card-stepper-ui' --tags cabinet,design-view,param-card"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "Elevation container height is min(430px, 72vh) with min-height:275px. Block coordinates are all % of that box. Parameterized getElevationBlocks() takes cols/rows from layout state.",
+      "bloks_cmd": "bloks new card 'elevation-diagram-coordinates' --tags cabinet,design-view,elevation"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "Three.js background: wireframe mode uses palette.black=#120d0d; NPR mode uses palette.bg=#4b4648. Switchable at scene setup time (page.jsx line 1192).",
+      "bloks_cmd": "bloks new card 'threejs-background-palette' --tags cabinet,three-js,wireframe"
+    }
+  ],
+  "issues": [
+    {
+      "issue": "The .param-card CSS has two conflicting definitions at lines 418-430 and 760-763. Line 418 defines a flex column with button-style layout; line 760 redefines it as flex column with gap:6px (stepper layout). The line-760 definition wins (later in cascade) and matches the current JSX."
+    }
+  ],
+  "conventions": [
+    "All colors use CSS custom properties from :root vars; only borders and specific semantic colors use direct hex.",
+    "Elevation block coordinates use 0-100% scale (percentage of .elevation container), not px.",
+    "Plus handle positions are CSS absolute % from the .elevation-wrap container.",
+    "Font family: Inter sans-serif. Letter-spacing: 0. No monospace. No caps.",
+    "Amber scale: --amber #e0ad18 (dimmer, outlines), --amber-bright #f5c623 (fills, active values)"
+  ]
+}

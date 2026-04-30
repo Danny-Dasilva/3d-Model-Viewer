@@ -1,0 +1,29 @@
+{
+  "task": "M1 data model rewrite + legacy adapter",
+  "assertion": "M1",
+  "result": "success",
+  "implemented": "Replaced cabinets[]/DEFAULT_LAYOUTS state with canonical Madera schema (projects[].columns[].modules[] + DEFAULT_CONFIG). Added makeStarter(templateId) for the 5 templates and legacyAdapt(project) which derives {cols, rows, depth, thicknessMm, overhangMm} so the unchanged 5 builders + getElevationBlocks* + ThreeCabinet + DesignPanel keep rendering. updateLayout still accepts {depth, thicknessMm, overhangMm, rows, cols} patches and maps them onto config.* + columns[]. setActiveTemplate, insertCabinet, removeActive, handleBack reworked to operate on projects[]. JSX re-pointed to legacyCabinets/legacyActive feeds.",
+  "remaining": "",
+  "tests": null,
+  "checks": [
+    {"name": "dev server compile", "cmd": "tail /tmp/cabinet-dev.log", "result": "Compiled in 328ms (487 modules) — no errors"},
+    {"name": "page.js MIME", "cmd": "curl -s -o /dev/null -w '%{http_code} | %{content_type}\\n' http://localhost:3010/_next/static/chunks/app/page.js", "result": "200 | application/javascript; charset=UTF-8"},
+    {"name": "root 200", "cmd": "curl -s -o /dev/null -w '%{http_code}\\n' http://localhost:3010/", "result": "200"},
+    {"name": "no stale state symbols in Home", "cmd": "awk Home-body | grep cabinets|active", "result": "only cabinets={legacyCabinets} prop (intentional)"}
+  ],
+  "bloks_used": [],
+  "corrections": [],
+  "discoveries": [
+    "estimateCabinetWidth() at line ~947 reads cabinet.template + cabinet.layout — driven by legacyCabinets feed via legacyAdapt, no change needed.",
+    "defaultPoseFor() at line ~1459 receives the cabinets prop (now legacyCabinets), so camera framing unaffected.",
+    "DEFAULT_LAYOUTS still consumed by getElevationBlocksXxx and other callers (lines 951-1681+); kept in place with deprecation comment for M2 removal."
+  ],
+  "issues": [
+    "Spec-vs-legacy starter shape mismatch: makeStarter('drawers') = 1 col × 4 drawers (per spec text), but legacy DEFAULT_LAYOUTS.drawers was cols:4, rows:1. The legacy adapter derives cols/rows from the starter, so the visible 'Drawers' template now renders 1×4 instead of 4×1. Same shift for sideTable (legacy 1×3 → spec 1×2). Other three templates unchanged. This MAY be a visible change despite the 'no visible change' constraint — user should confirm intended starter shape."
+  ],
+  "conventions": [
+    "uuid() prefers crypto.randomUUID with a Math.random fallback to avoid adding a dependency.",
+    "DEFAULT_CONFIG values are in meters (matches Madera .madera export and spec §7).",
+    "thicknessMm/overhangMm conversion: legacy mm → meters via *0.001."
+  ]
+}

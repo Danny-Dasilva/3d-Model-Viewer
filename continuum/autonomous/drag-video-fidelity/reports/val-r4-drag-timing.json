@@ -1,0 +1,104 @@
+{
+  "task": "Card on drag motion timing — frame-count between drag-start and commit, easing curve of preview growth, snap-on-release behavior, scrubbing of cabinet 3D in sync with drag",
+  "assertion": "VAL-R4",
+  "result": "success",
+  "implemented": "The video contains exactly one top-plus-handle drag at source mp4 frames 67-74 (~233ms at 30fps). The drag preview block grows linearly (4px cursor = 1% block height, no easing), the handle tracks cursor 1:1 (transition: none during drag), and the right-pane 3D does NOT update during drag — only after pointerup commit triggers setCabinets which starts a 700ms easeInOut camera tween.",
+  "remaining": "",
+  "tests": null,
+  "checks": [
+    {
+      "action": "Viewed f12_020 through f12_035 at 429x360 resolution",
+      "observed": "12fps frames show transition from partial-panel to full split design view. Drag gesture not resolvable at 12fps — collapses to f12_027→028 transition."
+    },
+    {
+      "action": "Re-extracted source mp4 at 30fps (858×720) for frames 60–80",
+      "observed": "mp4_f67: full split view, cursor at top handle y≈220. mp4_f68–f72: handle tracks upward (y=215→185→205→190→175). mp4_f73–74: pointerup. mp4_f75+: stable post-commit."
+    },
+    {
+      "action": "Pixel-sampled top plus handle Y-position in 858×720 frames",
+      "observed": "Handle at y=220 (rest) → y=215 → y=210 → y=195 → y=175 → y=170 across 5 frames = 50px upward travel, linear/uniform = 10px/frame average at 30fps."
+    },
+    {
+      "action": "AE-metric pixel diff of right pane during drag frames",
+      "observed": "Consistent 0.05–0.08 AE across all drag frames — no structural geometry change. Only camera tween changes after commit: 0.03–0.04 AE settling over ~10 frames post-commit."
+    },
+    {
+      "action": "Read page.jsx:540–634 (startDrag, onMove, handleStyle, distance calculation)",
+      "observed": "drag.dy is raw clientY delta, no easing. handleStyle returns translate(-50%, calc(-50% + ${drag.dy}px)) — 1:1 linear cursor tracking. transition: none !important on .plus-handle.is-dragging."
+    },
+    {
+      "action": "Read page.jsx:759–811 (ElevationDiagram, previewBlock)",
+      "observed": "previewBlock.h = Math.min(16, dragPreview.distance / 4) — linear growth rate, 4px drag = 1% height. No tween, no easing. CSS transition only on background/border-color (80ms), not on top/height."
+    },
+    {
+      "action": "Read page.jsx:1163–1205 (ThreeCabinet scene rebuild useEffect)",
+      "observed": "Deps: [cabinets, renderMode, split]. On commit, clearGroup + buildTemplate + 700ms easeInOut camera tween fires. No update during drag (no cabinets state change during drag)."
+    },
+    {
+      "action": "Read page.jsx:1457–1478 (buildSideTable)",
+      "observed": "Function signature: buildSideTable(group, mode, openAmount) — NO layout parameter. Geometry hardcoded: w=1.16, h=2.86, 3 fixed cavities. rows value from layout is completely ignored."
+    },
+    {
+      "action": "Read globals.css lines 384-394, 883-905",
+      "observed": "is-dragging: transition none. is-armed: background #fff3a6. preview: dashed border, 8% opacity amber bg. preview.is-armed: solid border, 20% opacity. Plus handle snap-back: 140ms cubic-bezier(0.2,0,0.2,1)."
+    },
+    {
+      "action": "Read page.jsx:537-538 (THRESHOLD, CLICK_SLOP constants)",
+      "observed": "THRESHOLD = 36px, CLICK_SLOP = 4px. commit = !moved || distance > THRESHOLD."
+    }
+  ],
+  "bloks_used": [],
+  "corrections": [
+    {
+      "prior_claim": "frame-inventory: 'f12_028-035: cursor moves around left panel' (no drag mentioned)",
+      "correction": "At 30fps resolution, the drag IS visible in frames mp4_f67-74. The 12fps sampling rate collapsed a ~230ms drag gesture into what appeared as cursor movement."
+    },
+    {
+      "prior_claim": "animations-transitions: 'every state-driven transition is a single-tick swap'",
+      "correction": "The camera tween (700ms easeInOut) fires on EVERY cabinets/renderMode/split change. The drag commit triggers this. Additionally, the plus handle itself has a 140ms eased snap-back on cancel — not a hard snap."
+    }
+  ],
+  "discoveries": [
+    {
+      "lib": "cabinet-design-view",
+      "finding": "buildSideTable ignores layout.rows — dragging the top plus handle on a sideTable cabinet changes rows in state but does NOT change the 3D geometry. Only the camera re-poses via a 700ms tween.",
+      "bloks_cmd": "bloks new card 'sideTable-rows-ignored-in-3d' --tags cabinet,design-view,drag"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "ElevationDiagram preview block uses a linear 1:1 mapping: 4px cursor drag = 1% block height growth, capped at 16% for top and 6% for sides. No easing on size change, only background/border-color transition (80ms).",
+      "bloks_cmd": "bloks new card 'elevation-preview-block-linear-growth' --tags cabinet,design-view,drag"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "The plus handle follows the cursor at 1:1 during drag (transition: none !important). On cancel/release below threshold, the handle snaps back to CSS-default position with 140ms cubic-bezier(0.2,0,0.2,1) easing.",
+      "bloks_cmd": "bloks new card 'plus-handle-1to1-tracking-140ms-snapback' --tags cabinet,design-view,drag"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "The right-pane 3D wireframe does NOT update during drag — only after pointerup commit triggers setCabinets state change, which fires the ThreeCabinet useEffect with [cabinets, renderMode, split] deps.",
+      "bloks_cmd": "bloks new card '3d-no-live-update-during-drag' --tags cabinet,design-view,drag,three"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "getElevationBlocks for sideTable falls through to getElevationBlocksLegacy which returns the hardcoded sharedTall blocks — 5 fixed absolute-percent spans ignoring layout.rows and layout.cols entirely.",
+      "bloks_cmd": "bloks new card 'sidetable-elevation-fixed-sharedTall' --tags cabinet,design-view,elevation"
+    }
+  ],
+  "issues": [
+    {
+      "severity": "medium",
+      "description": "sideTable: drag-adding a row has no visual effect in the elevation diagram (sharedTall is fixed) and no 3D geometry change (buildSideTable ignores layout). The drag gesture is effectively a no-op on the rendered output for sideTable. This is likely intentional for the demo but would be confusing in production.",
+      "file": "app/page.jsx",
+      "lines": "1457-1478, 1745-1751"
+    }
+  ],
+  "conventions": [
+    "THRESHOLD = 36px for drag commit (page.jsx:537)",
+    "CLICK_SLOP = 4px for distinguishing click from drag (page.jsx:538)",
+    "Preview growth: 4px cursor = 1% block height, linear, no easing (page.jsx:770-779)",
+    "Handle motion: 1:1 cursor, transition: none during drag (globals.css:387-390)",
+    "Camera tween: 700ms, easeInOut quadratic (page.jsx:1094-1097, 1203)",
+    "3D rebuild: only on [cabinets, renderMode, split] changes, not on drag state (page.jsx:1205)"
+  ]
+}

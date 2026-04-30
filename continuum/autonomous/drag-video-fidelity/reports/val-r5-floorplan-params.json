@@ -1,0 +1,126 @@
+{
+  "task": "Card on floorplan + parameter-card detail — top-down floorplan view (if shown), parameter card grid layout/typography/values, plus-handle position semantics (top adds row vs side adds column vs both?), and which params bind to drag axis.",
+  "assertion": "VAL-R5",
+  "result": "success",
+  "implemented": "No floorplan/top-down view exists anywhere in the video — only front-elevation (orthographic front face). Three plus handles (top/left/right only, no bottom). Top handle adds rows to active cabinet layout; left/right handles insert a new cabinet into cabinets[] array (NOT columns to the active cabinet). Parameter cards are 3 cards in a horizontal grid (Depth/Thickness/Overhang) with stepper +/- UI; params are fully orthogonal to drag (drag updates rows/cols, params stay static). Video shows only one cabinet at a time in the design view; 3D view renders all cabinets side-by-side.",
+  "remaining": "",
+  "tests": null,
+  "checks": [
+    {
+      "action": "Visual scan f12_001–f12_071 (all frames) for any top-down/floorplan rectangle layout",
+      "observed": "No floorplan view found in any frame. Left panel shows front-elevation only. 3D pane shows isometric perspective only."
+    },
+    {
+      "action": "Read hires_03.png full — design view with Side Table template",
+      "observed": "3 plus handles visible: top (above cabinet outline center), left (left edge, vertically centered), right (right edge, vertically centered). No bottom plus handle."
+    },
+    {
+      "action": "Cropped hires_03.png bottom-of-elevation area — checked for bottom plus handle",
+      "observed": "Gray circular CircleDot icon + 'A' label text (elevation-caption). Not a plus handle — no amber fill, no onPointerDown."
+    },
+    {
+      "action": "Pixel sample hires_03.png plus handle center at approx p{199,143}",
+      "observed": "srgb(118,55,0) at edge; inner pixel srgb(253,187,0) = #FDBB00 (amber-bright, matches CSS var(--amber-bright))"
+    },
+    {
+      "action": "Cropped param_cards from hires_03.png (y=595–715 region, 430x150px)",
+      "observed": "Three cards in horizontal row. Labels: 'Depth (m)', 'Thickness (mm)', 'Overhang (mm)'. Values: '0.45', '18', '20' in amber. Label color gray. Cards on dark background with thin border."
+    },
+    {
+      "action": "Pixel sample param card amber value color from /tmp/param_cards_crop.png",
+      "observed": "srgb(255,188,0) = #FFBC00 — matches var(--amber-bright)"
+    },
+    {
+      "action": "Read page.jsx:540–610 (startDrag handler for all 3 handles)",
+      "observed": "top: onLayoutChange({rows: currentRows+1}) when distance=-dy>36 or click. left: insertCabinet('left'). right: insertCabinet('right'). No column logic. Mid-drag <36px cancels."
+    },
+    {
+      "action": "Read page.jsx:692–722 (DesignPanel parameter-dock)",
+      "observed": "3 ParamCard instances: Depth step=0.05 min=0.2 max=0.8, Thickness step=1 min=6 max=36, Overhang step=1 min=0 max=60. All bound to onLayoutChange with single-key patch."
+    },
+    {
+      "action": "Read page.jsx:726–756 (ParamCard component)",
+      "observed": "Stepper implementation: minus button, strong value display, plus button. No inline input. Values change only via stepper buttons, not drag."
+    },
+    {
+      "action": "Read page.jsx:1173–1186 (ThreeCabinet multi-cabinet layout)",
+      "observed": "All cabinets[] laid out left-to-right, centered on origin, gap=0.1. Each cabinet gets its own THREE.Group sub positioned at cursor+w/2."
+    },
+    {
+      "action": "Visual scan f12_020–035 for multiple cabinets in design view",
+      "observed": "Only one cabinet shown at a time in both elevation and 3D pane. No multi-cabinet side-by-side visible in video."
+    },
+    {
+      "action": "Compare f12_028 vs f12_029 elevation and 3D pane height",
+      "observed": "f12_028: short sideTable (drawer + doors, compact). f12_029: taller sideTable (open void + drawer + doors). 3D pane matches in both frames. Confirms top-handle interaction added a row between these frames."
+    },
+    {
+      "action": "Read page.jsx:141–147 (DEFAULT_LAYOUTS)",
+      "observed": "sideTable: {cols:1, rows:3, depth:0.40, thicknessMm:18, overhangMm:24}. Video shows 0.45/18/20 — depth and overhang differ from defaults, likely interactively edited."
+    },
+    {
+      "action": "Read page.jsx:759–812 (ElevationDiagram with dragPreview)",
+      "observed": "Live preview block renders during drag: amber translucent block extends from edge in drag direction. Gets .is-armed class when distance>THRESHOLD. No param-card visual link."
+    }
+  ],
+  "bloks_used": [],
+  "corrections": [
+    {
+      "prior_claim": "frame-inventory/output.md: '4 circular yellow + handles around diagram (top / left / right / bottom)'",
+      "correction": "Only 3 plus handles (top/left/right). The 4th circle below the diagram is the elevation-caption CircleDot icon (gray #837c78, not amber, no button). Confirmed by code page.jsx:682–688 and pixel sample of hires_03.png."
+    },
+    {
+      "prior_claim": "design-panel/output.md cites frame_014/frame_015 for plus-handle evidence",
+      "correction": "These are low-res frame_* thumbnails. Equivalent high-res frames are f12_028 (compact) and f12_029 (taller, post-top-handle-click)."
+    }
+  ],
+  "discoveries": [
+    {
+      "lib": "cabinet-design-view",
+      "finding": "Left/right plus handles insert a new independent cabinet (insertCabinet), not a column in the current cabinet. Top handle only adds rows. Columns in the video multi-bay view come from DEFAULT_LAYOUTS.cols per template (chest=2, drawers=4, openCloset=5).",
+      "bloks_cmd": "bloks new card 'plus-handle-left-right-inserts-cabinet-not-col' --tags cabinet,design-view,plus-handle"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "Drag commits on either click (<4px) OR threshold-exceeded drag (>36px). Mid-range drag (>4px but <36px) cancels with no action. This is the 'commit = !moved || distance > THRESHOLD' pattern at page.jsx:587.",
+      "bloks_cmd": "bloks new card 'plus-handle-drag-commit-logic' --tags cabinet,design-view,drag"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "sideTable elevation uses getElevationBlocksLegacy (sharedTall) — NOT parameterized by layout.rows. So clicking top-handle updates rows in state but the elevation static diagram does NOT redraw to show extra sections. Only the 3D pane grows taller.",
+      "bloks_cmd": "bloks new card 'sideTable-elevation-not-parameterized' --tags cabinet,design-view,elevation"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "Parameter card values in the video (0.45/18/20) differ from sideTable DEFAULT_LAYOUTS (0.40/18/24) — depth 0.40->0.45, overhang 24->20. The values were interactively edited in the demo recording.",
+      "bloks_cmd": "bloks new card 'video-param-values-not-default' --tags cabinet,design-view,params"
+    },
+    {
+      "lib": "cabinet-design-view",
+      "finding": "Multi-cabinet 3D rendering: ThreeCabinet lays all cabinets[] left-to-right centered at origin with gap=0.1 meters. The design panel (DesignPanel) always shows only the active cabinet's elevation — one-at-a-time editing.",
+      "bloks_cmd": "bloks new card 'multi-cabinet-3d-layout-vs-single-panel-editing' --tags cabinet,design-view,multi-cabinet"
+    }
+  ],
+  "issues": [
+    {
+      "severity": "medium",
+      "description": "sideTable (and all templates except 'drawers') fall through to getElevationBlocksLegacy in getElevationBlocks(). The rows/cols from layout are ignored for chest/openCloset/closet/sideTable. Adding rows via top-handle only affects the 3D geometry, not the elevation diagram for these templates.",
+      "location": "page.jsx:1704-1742"
+    },
+    {
+      "severity": "low",
+      "description": "CSS has two competing .param-card rules: legacy at globals.css:418 (min-height:92px, cursor:pointer, strong font-size:38px at line 438) and newer stepper rules at line 760 (gap:6px) + line 793 (strong font-size:16px). The stepper strong overrides the 38px rule. Video shows large numbers suggesting the 38px display was the original intent.",
+      "location": "globals.css:418, 438, 760, 793"
+    }
+  ],
+  "conventions": [
+    {
+      "pattern": "Layout patch shape",
+      "description": "onLayoutChange always receives a partial patch object: {rows: N} or {cols: N} or {depth: v} etc. Never replaces the whole layout. Applied via spread at page.jsx:194."
+    },
+    {
+      "pattern": "Drag THRESHOLD constant",
+      "description": "THRESHOLD = 36px (page.jsx:537). CLICK_SLOP = 4px (line 538). Both are local constants in DesignPanel, not global."
+    }
+  ]
+}

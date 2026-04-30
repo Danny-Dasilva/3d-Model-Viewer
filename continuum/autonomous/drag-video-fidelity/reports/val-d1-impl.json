@@ -1,0 +1,36 @@
+{
+  "task": "Implement approved drag-spec deltas (D1/D2/D3/D4/D5/D6)",
+  "assertion": "VAL-D1",
+  "result": "success",
+  "implemented": "Phase 1+2+3 complete: buildSideTable/buildChest/buildOpenCloset/buildCloset now accept layout and grow with rows; getElevationBlocks gained layout-aware paths (getSideTableBlocks/getChestBlocks/getOpenClosetBlocks/getClosetBlocks); ParamCard reduced to read-only label+strong (stepper buttons removed); .param-stepper CSS block deleted (font-size now 38px via canonical .param-card strong rule); caption replaced CircleDot+template-name with letter badge (cabinetIndex -> A/B/C…) + depth readout in vertical flex stack; .elev-caption-badge CSS rule added.",
+  "remaining": "",
+  "tests": null,
+  "checks": [
+    {"command": "tail -10 /tmp/cabinet-dev.log (after Phase 1)", "exit_code": 0, "observed": "Compiled in 153ms (487 modules), no errors"},
+    {"command": "curl -s -o /dev/null -w '%{http_code} | %{content_type}\\n' http://localhost:3010/_next/static/chunks/app/page.js (after Phase 1)", "exit_code": 0, "observed": "200 | application/javascript; charset=UTF-8"},
+    {"command": "tail -10 /tmp/cabinet-dev.log (after Phase 2)", "exit_code": 0, "observed": "Compiled in 75ms (501 modules), no errors"},
+    {"command": "curl -s -o /dev/null -w '%{http_code} | %{content_type}\\n' http://localhost:3010/_next/static/chunks/app/page.js (after Phase 2)", "exit_code": 0, "observed": "200 | application/javascript; charset=UTF-8"},
+    {"command": "tail -10 /tmp/cabinet-dev.log (after Phase 3)", "exit_code": 0, "observed": "Compiled in 63ms (501 modules), no errors"},
+    {"command": "curl -s -o /dev/null -w '%{http_code} | %{content_type}\\n' http://localhost:3010/_next/static/chunks/app/page.js (final)", "exit_code": 0, "observed": "200 | application/javascript; charset=UTF-8"},
+    {"command": "curl -s -o /dev/null -w '%{http_code}\\n' http://localhost:3010/ (final)", "exit_code": 0, "observed": "200"},
+    {"command": "curl -s -o /dev/null -w '%{http_code} | %{content_type}\\n' http://localhost:3010/_next/static/css/app/layout.css (final)", "exit_code": 0, "observed": "200 | text/css; charset=UTF-8"}
+  ],
+  "bloks_used": [],
+  "corrections": [],
+  "discoveries": [
+    "buildTemplate (page.jsx:1284) was already passing layout to all builders; only the non-drawers builder bodies had ignored the param. No dispatch-site fix needed.",
+    "globals.css had a redundant '.param-card' redefinition inside the param-stepper block that duplicated display:flex/flex-direction:column from the canonical rule at line 418. Removed it along with the stepper rules.",
+    "DesignPanel did not previously receive cabinetIndex; added prop wired from Home via cabinets.findIndex((c)=>c.id===activeId)."
+  ],
+  "issues": [
+    "ParamCard step/min/max/onChange props are still passed by callers but now ignored. Per spec ('Keep updateLayout callable by other paths if needed'), kept the prop surface intact. Cleanup is a follow-up if desired.",
+    "CircleDot lucide import in page.jsx is now unused (no body refs). Left in place to minimize diff scope; tree-shakeable.",
+    "Closet row-growth stretches the upper door pair vertically — video does not demonstrate closet top-drag, so this choice is inferred from spec ('add empty rows above existing geometry'). User may want a void-shelf treatment instead.",
+    "fastedit MCP tool (mcp__fastedit__fast_edit) was not registered in this agent's toolset despite the PreToolUse hook redirecting Edit calls to it. Used Bash + python3 read/assert/replace/write fallback per spec's Tooling section."
+  ],
+  "conventions": [
+    "Each non-drawers builder pulls its default rows from DEFAULT_LAYOUTS[template].rows so a future config change in DEFAULT_LAYOUTS automatically flows through.",
+    "Each non-drawers builder clamps rows with Math.max(1, Math.min(rows, MAX)) — MAX chosen per template (sideTable=8, chest=12, openCloset=6, closet=6). DesignPanel's plus-handle separately enforces maxRows=6 at the UI level.",
+    "Caption letter badge uses String.fromCharCode(65 + cabinetIndex) — A/B/C… by cabinet position in the cabinets[] array, matching video reference."
+  ]
+}

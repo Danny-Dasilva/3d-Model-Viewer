@@ -1,0 +1,72 @@
+{
+  "source": "https://madera.app/p/a9urxqjgj4ellf2 (Side Table public view) — 2026-04-29",
+  "extracted_via": "browser_evaluate getComputedStyle on documentElement + key DOM samples",
+  "key_findings": {
+    "font_family": "\"Public Sans\", system-ui fallback",
+    "color_system": "Tailwind v4 with oklch + Nuxt UI tokens; Madera brand is a green family",
+    "ui_radius": "0.5rem (base) — pills use 1.67e7px (fully rounded)",
+    "transition_default": "0.15s cubic-bezier(.4,0,.2,1)"
+  },
+  "palette": {
+    "body_bg": "oklch(0.216 0.006 56.043)",
+    "elevated_bg_pill": "oklch(0.268 0.007 34.298)",
+    "accented_bg": "oklch(0.374 0.01 67.558)",
+    "text_default": "oklch(0.923 0.003 48.717)",
+    "text_muted": "oklch(0.709 0.01 56.259)",
+    "text_dimmed": "oklch(0.553 0.013 58.071)",
+    "text_highlighted_inverted": "#ddd",
+    "primary_amber": "oklch(0.828 0.189 84.429)",
+    "primary_amber_500_alt": "oklch(0.769 0.188 70.08)",
+    "madera_green_400": "#57865f",
+    "madera_green_500": "#4a7352",
+    "madera_green_600": "#3d5f44",
+    "madera_green_700": "#334f39",
+    "madera_green_800": "#2b4230",
+    "madera_green_900": "#25372a",
+    "madera_green_950": "#121c15"
+  },
+  "components": {
+    "title_pill": {
+      "bg": "oklch(0.268 0.007 34.298)",
+      "color": "oklch(0.923 0.003 48.717)",
+      "fontSize": "14.4px",
+      "fontWeight": "400",
+      "padding_outer": "1.8px",
+      "borderRadius": "fully rounded (1.67e7px)",
+      "structure": "outer pill with inner home icon button + text label, both 25x25 + 14px text"
+    },
+    "remix_button": {
+      "bg": "#ddd (light)",
+      "color": "oklch(0.216 0.006 56.043) (body bg, inverted)",
+      "fontSize": "10.8px",
+      "fontWeight": "600",
+      "padding": "3.6px 10.8px",
+      "borderRadius": "fully rounded"
+    },
+    "toolbar_group": {
+      "bg": "oklch(0.268 0.007 34.298)",
+      "padding": "3.6px",
+      "borderRadius": "fully rounded",
+      "gap": "1.8px between buttons",
+      "border": "1px solid same as bg",
+      "boxShadow": "0 1px 3px rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1)"
+    }
+  },
+  "ui_groups": {
+    "assembly_preview": ["Normal assembly view", "Open doors and drawers preview", "Space modules view — pull panels apart"],
+    "canvas_render_mode": ["Technical drawing — outlines only", "Render debug — lit mesh with role colors"]
+  },
+  "render_modes_observed": {
+    "lit_mesh": {
+      "bg": "mid-gray dotted plane (warmer than wireframe)",
+      "shader": "true toon (cel) shading: blue side panels, green decks, yellow drawer fronts, gray drawer body interiors, white-blue accent on top edge",
+      "ground": "subtle dotted radial grid"
+    },
+    "technical_outlines": {
+      "bg": "near-black warm",
+      "edges": "amber outline only (no fill)",
+      "ground": "amber dotted radial grid (very faint)",
+      "axis_gizmo_bottom_right": "3-axis sphere indicator with red/green/blue dots on tips"
+    }
+  }
+}
