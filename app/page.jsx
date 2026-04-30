@@ -2234,6 +2234,7 @@ function ThreeCabinet({
   activeId,
   renderMode,
   openTarget,
+  exploded,
   split,
   cameraRef,
   controlsRef,
@@ -2248,6 +2249,15 @@ function ThreeCabinet({
   const openTargetRef = useRef(0);
   const openTweenStartRef = useRef(0);
   const openTweenFromRef = useRef(0);
+  // Exploded tween: mirrors open tween (700ms easeInOut). When `exploded` toggles,
+  // applyExplodedOffset(group, explodedCurrent) runs each frame to translate carcass
+  // panels along their natural axes (top/bottom decks vertically, back panel along Z,
+  // side panels along X). Additive with applyOpenAmount — both apply simultaneously,
+  // matching madera.app's exploded view (drawers slide AND panels separate).
+  const explodedCurrentRef = useRef(0);
+  const explodedTargetRef = useRef(0);
+  const explodedTweenStartRef = useRef(0);
+  const explodedTweenFromRef = useRef(0);
   const camTweenRef = useRef(null);
   // Scale-tween refs: when the rebuild useEffect detects the cabinet's
   // bounding-box height changed (e.g. new row added via top-drag), we set
@@ -2410,6 +2420,24 @@ function ThreeCabinet({
         applyOpenAmount(groupRef.current, openCurrentRef.current);
       }
 
+      // Exploded tween (carcass panels translated along their natural axes).
+      // 700ms easeInOut to match the camera tween. Runs as a separate scene
+      // traversal — applyExplodedOffset visits userData.role nodes (carcass
+      // pieces) while applyOpenAmount visits userData.kind nodes (drawers/
+      // doors). The two operate on disjoint sets, so they compose cleanly.
+      if (explodedCurrentRef.current !== explodedTargetRef.current) {
+        const t = Math.min(
+          1,
+          (performance.now() - explodedTweenStartRef.current) / 700
+        );
+        const k = easeInOut(t);
+        explodedCurrentRef.current =
+          explodedTweenFromRef.current +
+          (explodedTargetRef.current - explodedTweenFromRef.current) * k;
+        if (t >= 1) explodedCurrentRef.current = explodedTargetRef.current;
+        applyExplodedOffset(groupRef.current, explodedCurrentRef.current);
+      }
+
       // Cabinet scale tween (drives the "grow piece" motion on commit).
       // Runs in parallel with the 700ms camera tween so the piece appears
       // to grow into its new size as the camera glides — both motions feel
@@ -2507,6 +2535,17 @@ function ThreeCabinet({
     openTweenStartRef.current = performance.now();
   }, [openTarget]);
 
+  // Trigger exploded tween when `exploded` toggles. Mirrors openTarget effect:
+  // seeds from current value so a mid-tween toggle reverses smoothly rather
+  // than jumping. Target is 1 when exploded, 0 when collapsed.
+  useEffect(() => {
+    const target = exploded ? 1 : 0;
+    if (explodedCurrentRef.current === target) return;
+    explodedTweenFromRef.current = explodedCurrentRef.current;
+    explodedTargetRef.current = target;
+    explodedTweenStartRef.current = performance.now();
+  }, [exploded]);
+
   // Rebuild scene whenever the cabinet composition or render mode/split changes.
   useEffect(() => {
     const group = groupRef.current;
@@ -2560,6 +2599,10 @@ function ThreeCabinet({
 
     // Apply current open state to position drawers/doors visibly.
     applyOpenAmount(group, openCurrentRef.current);
+    // Apply current exploded state so newly-built carcass panels sit at their
+    // exploded offsets immediately (avoids a one-frame snap to zero before the
+    // animate loop catches up after a rebuild).
+    applyExplodedOffset(group, explodedCurrentRef.current);
 
     // POST-REBUILD: measure new heights AND widths, find the first cabinet
     // whose dimensions changed, and seed scale tweens. Geometry is built
@@ -2671,6 +2714,38 @@ function applyOpenAmount(group, amount) {
   });
 }
 
+// Per-role displacement (meters) applied at full exploded amount (1.0).
+// Mirrors the offsets visible in continuum/madera-fidelity/captured-2026-04-30/
+// 06-closet-remix-design-exploded.png — top deck up, bottom deck down,
+// back panel pushed back along -Z, side panels pushed apart along X.
+const EXPLODED_OFFSETS = {
+  "top-deck":     { x: 0, y: 0.15, z: 0 },
+  "bottom-deck":  { x: 0, y: -0.05, z: 0 },
+  "back-panel":   { x: 0, y: 0, z: -0.18 },
+  "vertical-side-left":  { x: -0.12, y: 0, z: 0 },
+  "vertical-side-right": { x: 0.12, y: 0, z: 0 }
+};
+
+function applyExplodedOffset(group, amount) {
+  // Walks the scene and translates every carcass panel mesh by its per-role
+  // offset scaled by `amount` (0..1). Each mesh stores its as-built local
+  // position in userData.basePos so we set position = basePos + offset*amount
+  // every frame — idempotent and drift-free across repeated invocations.
+  if (!group) return;
+  group.traverse((node) => {
+    const u = node.userData;
+    if (!u || !u.role || !u.basePos) return;
+    const key = u.side ? u.role + "-" + u.side : u.role;
+    const off = EXPLODED_OFFSETS[key];
+    if (!off) return;
+    node.position.set(
+      u.basePos[0] + off.x * amount,
+      u.basePos[1] + off.y * amount,
+      u.basePos[2] + off.z * amount
+    );
+  });
+}
+
 function defaultPoseFor(projects, renderMode, split) {
   // Compose a camera distance that comfortably frames the whole multi-project scene.
   // All units are real meters (Madera canonical). Camera distance scales with the
@@ -2730,6 +2805,10 @@ function renderColumnCarcass(colGroup, column, cfg, mode) {
   //   - Left + right vertical sides (full outer height, including top/bottom decks)
   //   - Bottom deck + top deck (between sides)
   //   - Back panel (thin, inset)
+  // Each panel mesh is tagged with userData.role (and .side for verticals) so
+  // applyExplodedOffset can translate them per-role when exploded mode is on.
+  // userData.basePos captures the as-built local position so each frame can
+  // compute basePos + roleOffset(amount) without drift across re-applications.
   const W = column.width;
   const interior = columnInteriorHeight(column);
   const t = cfg.panelThickness;
@@ -2743,35 +2822,52 @@ function renderColumnCarcass(colGroup, column, cfg, mode) {
   const sideZ = sideOver / 2;
 
   // Left side (vertical-yz plane), full outer height.
-  addBox(colGroup, {
+  const leftSide = addBox(colGroup, {
     position: [-W / 2 + t / 2, H / 2, sideZ],
     size: [t, H, sideD],
     material: "blue"
   }, mode);
+  tagCarcassPart(leftSide, "vertical-side", "left");
   // Right side.
-  addBox(colGroup, {
+  const rightSide = addBox(colGroup, {
     position: [W / 2 - t / 2, H / 2, sideZ],
     size: [t, H, sideD],
     material: "blue"
   }, mode);
+  tagCarcassPart(rightSide, "vertical-side", "right");
   // Bottom deck (horizontal-xz), inset between sides.
-  addBox(colGroup, {
+  const bottomDeck = addBox(colGroup, {
     position: [0, t / 2, 0],
     size: [W - 2 * t, t, D],
     material: "green"
   }, mode);
+  tagCarcassPart(bottomDeck, "bottom-deck");
   // Top deck.
-  addBox(colGroup, {
+  const topDeck = addBox(colGroup, {
     position: [0, H - t / 2, 0],
     size: [W - 2 * t, t, D],
     material: "green"
   }, mode);
+  tagCarcassPart(topDeck, "top-deck");
   // Back panel — thin, inset from the back face by cfg.backPanelInset.
-  addBox(colGroup, {
+  const backPanel = addBox(colGroup, {
     position: [0, H / 2, -D / 2 + tb / 2 + cfg.backPanelInset],
     size: [W - 2 * t, H - 2 * t, tb],
     material: "gray"
   }, mode);
+  tagCarcassPart(backPanel, "back-panel");
+}
+
+function tagCarcassPart(mesh, role, side) {
+  // Attach role + side + a copy of the as-built local position. The animate
+  // loop reads basePos and applies role-specific offsets each frame so the
+  // panel can return cleanly to its origin when amount=0 (no accumulated drift).
+  mesh.userData = {
+    ...(mesh.userData || {}),
+    role,
+    side,
+    basePos: [mesh.position.x, mesh.position.y, mesh.position.z]
+  };
 }
 
 function renderColumnModules(colGroup, column, cfg, mode, openAmount) {
