@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
@@ -489,10 +489,14 @@ export default function Home() {
       prev.map((p) => {
         if (p.id !== activeId) return p;
         if (p.columns.length <= 1) return p;
+        const removed = p.columns.find((c) => c.id === columnId);
+        if (removed) {
+          const removedIds = new Set(removed.modules.map((m) => m.id));
+          setSelectedModuleIds((sel) => sel.filter((id) => !removedIds.has(id)));
+        }
         return { ...p, columns: p.columns.filter((c) => c.id !== columnId) };
       })
     );
-    setSelectedModuleIds((prev) => prev); // unchanged
   };
 
   const addModule = (columnId) => {
@@ -552,15 +556,24 @@ export default function Home() {
     setProjects((prev) =>
       prev.map((p) => {
         if (p.id !== activeId) return p;
-        return {
-          ...p,
-          columns: p.columns
-            .map((c) => ({
-              ...c,
-              modules: c.modules.filter((m) => !selectedModuleIds.includes(m.id))
-            }))
-            .filter((c) => c.modules.length > 0)
-        };
+        const filtered = p.columns
+          .map((c) => ({
+            ...c,
+            modules: c.modules.filter((m) => !selectedModuleIds.includes(m.id))
+          }))
+          .filter((c) => c.modules.length > 0);
+        const next = filtered.length > 0
+          ? filtered
+          : [
+              {
+                id: uuid(),
+                width: 0.6,
+                modules: [
+                  { id: uuid(), type: "drawer", height: 0.2, drawerCount: 1 }
+                ]
+              }
+            ];
+        return { ...p, columns: next };
       })
     );
     setSelectedModuleIds([]);
@@ -604,6 +617,7 @@ export default function Home() {
                   return prev.length === 1 && prev[0] === id ? [] : [id];
                 })
               }
+              onClearSelection={() => setSelectedModuleIds([])}
               onAddColumn={(where) => addColumn(where)}
               onRemoveColumn={(columnId) => removeColumn(columnId)}
               onAddModule={(columnId) => addModule(columnId)}
@@ -1121,6 +1135,7 @@ function ColumnTreeDesignPanel({
   config,
   selectedModuleIds,
   onSelectModule,
+  onClearSelection,
   onAddColumn,
   onRemoveColumn,
   onAddModule,
@@ -1128,6 +1143,8 @@ function ColumnTreeDesignPanel({
   onUpdateModule,
   onDeleteSelected,
 }) {
+  // Ref-based drag state — avoids React re-renders during drag motion.
+  const dragRef = useRef(null);
   // Px-per-meter elevation scale, clamped so the column tree fits the panel.
   const totalWidthM = columns.reduce((s, c) => s + c.width, 0);
   const maxColHeightM = Math.max(
@@ -1151,21 +1168,126 @@ function ColumnTreeDesignPanel({
   }
   const hasSelection = selectedModules.length > 0;
 
+  // Column-width drag handler. `side` is "left" or "right" — left edge mutates
+  // width with -Δ (drag inward = shrink), right edge with +Δ.
+  const startColumnDrag = (e, col, side, idx) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      kind: "column",
+      colId: col.id,
+      side,
+      startX: e.clientX,
+      startWidth: col.width,
+    };
+  };
+
+  const onColumnDragMove = (e) => {
+    const drag = dragRef.current;
+    if (!drag || drag.kind !== "column") return;
+    const dxPx = e.clientX - drag.startX;
+    const sign = drag.side === "left" ? -1 : 1;
+    const dM = (dxPx * sign) / SCALE;
+    const next = Math.max(
+      config.minColumnWidth,
+      Math.min(config.maxColumnWidth, drag.startWidth + dM)
+    );
+    onUpdateColumn(drag.colId, { width: next });
+  };
+
+  const endDrag = (e) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+    dragRef.current = null;
+  };
+
+  // Module boundary drag — k is index in the *visual* (top-to-bottom) list,
+  // 0 < k < modules.length. The "above" module visually = modules[len-1-k]
+  // (since modules[] is bottom-to-top). The "below" module = modules[len-k].
+  const startBoundaryDrag = (e, col, k, idx) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const aboveIdx = col.modules.length - 1 - (k - 1); // visual top neighbor
+    const belowIdx = col.modules.length - 1 - k;       // visual bottom neighbor
+    const above = col.modules[aboveIdx];
+    const below = col.modules[belowIdx];
+    dragRef.current = {
+      kind: "boundary",
+      colId: col.id,
+      aboveId: above.id,
+      belowId: below.id,
+      startY: e.clientY,
+      startAbove: above.height,
+      startBelow: below.height,
+      aboveType: above.type,
+      belowType: below.type,
+    };
+  };
+
+  const clampForType = (h, type) => {
+    if (type === "drawer") {
+      return Math.max(config.minDrawerHeight, Math.min(config.maxDrawerHeight, h));
+    }
+    return Math.max(config.minModuleHeight, Math.min(config.maxModuleHeight, h));
+  };
+
+  const onBoundaryDragMove = (e) => {
+    const drag = dragRef.current;
+    if (!drag || drag.kind !== "boundary") return;
+    const dyPx = e.clientY - drag.startY;
+    // Dragging DOWN shrinks the visual top neighbor and grows the bottom.
+    const dM = dyPx / SCALE;
+    const total = drag.startAbove + drag.startBelow;
+    let nextAbove = clampForType(drag.startAbove - dM, drag.aboveType);
+    let nextBelow = total - nextAbove;
+    // Re-clamp bottom; if bottom would violate, fix by adjusting above.
+    const clampedBelow = clampForType(nextBelow, drag.belowType);
+    if (clampedBelow !== nextBelow) {
+      nextBelow = clampedBelow;
+      nextAbove = total - nextBelow;
+    }
+    onUpdateModule(drag.colId, drag.aboveId, { height: nextAbove });
+    onUpdateModule(drag.colId, drag.belowId, { height: nextBelow });
+  };
+
+  const onDragMove = (e) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (drag.kind === "column") onColumnDragMove(e);
+    else if (drag.kind === "boundary") onBoundaryDragMove(e);
+  };
+
   return (
-    <aside className="design-panel column-tree-panel">
+    <aside
+      className="design-panel column-tree-panel"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClearSelection();
+      }}
+    >
       <div className="elevation-wrap column-tree">
         <div className="column-rail">
           <button
             className="add-column-edge left"
             type="button"
             aria-label="Add column on the left"
-            onClick={() => onAddColumn("left")}
+            onClick={(e) => {
+              e.stopPropagation();
+              onAddColumn("left");
+            }}
           >
             <Plus size={14} />
           </button>
           <div className="columns">
             {columns.map((col, idx) => {
               const colHeightM = col.modules.reduce((s, m) => s + m.height, 0);
+              const visual = col.modules.slice().reverse();
               return (
                 <div
                   key={col.id}
@@ -1176,7 +1298,10 @@ function ColumnTreeDesignPanel({
                     className="add-module-top"
                     type="button"
                     aria-label={`Add module on top of column ${idx + 1}`}
-                    onClick={() => onAddModule(col.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAddModule(col.id);
+                    }}
                   >
                     <Plus size={13} />
                   </button>
@@ -1186,23 +1311,59 @@ function ColumnTreeDesignPanel({
                     role="group"
                     aria-label={`Column ${idx + 1}, width ${col.width.toFixed(2)} meters`}
                   >
-                    {col.modules.slice().reverse().map((mod) => {
+                    <button
+                      type="button"
+                      className="column-resize-handle left"
+                      aria-label={`Resize column ${idx + 1}`}
+                      onPointerDown={(e) => startColumnDrag(e, col, "left", idx)}
+                      onPointerMove={onDragMove}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                    <button
+                      type="button"
+                      className="column-resize-handle right"
+                      aria-label={`Resize column ${idx + 1}`}
+                      onPointerDown={(e) => startColumnDrag(e, col, "right", idx)}
+                      onPointerMove={onDragMove}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                    {visual.map((mod, k) => {
                       const isSel = selectedModuleIds.includes(mod.id);
                       const className = `module-row module-${mod.type}${
                         isSel ? " selected" : hasSelection ? " dimmed" : ""
                       }`;
                       return (
-                        <button
-                          key={mod.id}
-                          className={className}
-                          type="button"
-                          aria-label={`${mod.type} module, height ${mod.height} meters`}
-                          aria-pressed={isSel}
-                          style={{ flexBasis: `${(mod.height / colHeightM) * 100}%` }}
-                          onClick={(e) => onSelectModule(mod.id, e.shiftKey)}
-                        >
-                          <ModuleDecor module={mod} />
-                        </button>
+                        <Fragment key={mod.id}>
+                          {k > 0 && (
+                            <button
+                              type="button"
+                              className="module-boundary-handle"
+                              aria-label={`Resize module boundary ${k} in column ${idx + 1}`}
+                              onPointerDown={(e) => startBoundaryDrag(e, col, k, idx)}
+                              onPointerMove={onDragMove}
+                              onPointerUp={endDrag}
+                              onPointerCancel={endDrag}
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                          )}
+                          <button
+                            className={className}
+                            type="button"
+                            aria-label={`${mod.type} module, height ${mod.height} meters`}
+                            aria-pressed={isSel}
+                            style={{ flexBasis: `${(mod.height / colHeightM) * 100}%` }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectModule(mod.id, e.shiftKey);
+                            }}
+                          >
+                            <ModuleDecor module={mod} />
+                          </button>
+                        </Fragment>
                       );
                     })}
                   </div>
@@ -1214,7 +1375,10 @@ function ColumnTreeDesignPanel({
             className="add-column-edge right"
             type="button"
             aria-label="Add column on the right"
-            onClick={() => onAddColumn("right")}
+            onClick={(e) => {
+              e.stopPropagation();
+              onAddColumn("right");
+            }}
           >
             <Plus size={14} />
           </button>
@@ -1231,7 +1395,10 @@ function ColumnTreeDesignPanel({
                 className="column-badge"
                 aria-label={`Remove column ${String.fromCharCode(65 + idx)}`}
                 disabled={columns.length <= 1}
-                onClick={() => onRemoveColumn(col.id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemoveColumn(col.id);
+                }}
               >
                 {String.fromCharCode(65 + idx)}
               </button>
@@ -1244,6 +1411,7 @@ function ColumnTreeDesignPanel({
       {hasSelection ? (
         <SelectionPanel
           selectedModules={selectedModules}
+          config={config}
           onTypeChange={(type) =>
             selectedModules.forEach(({ column, module }) =>
               onUpdateModule(column.id, module.id, { type })
@@ -1338,6 +1506,7 @@ function ModuleDecor({ module: mod }) {
 
 function SelectionPanel({
   selectedModules,
+  config,
   onTypeChange,
   onWidthChange,
   onHeightChange,
@@ -1353,6 +1522,9 @@ function SelectionPanel({
     (s) => s.module.drawerCount === first?.drawerCount
   );
   const isDrawerType = allSameType && first?.type === "drawer";
+  const heightMin = isDrawerType ? config.minDrawerHeight : config.minModuleHeight;
+  const heightMax = isDrawerType ? config.maxDrawerHeight : config.maxModuleHeight;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
   return (
     <article className="selection-panel">
@@ -1378,11 +1550,15 @@ function SelectionPanel({
             <input
               type="number"
               step="0.01"
-              min="0.1"
-              max="2"
+              min={config.minColumnWidth}
+              max={config.maxColumnWidth}
               placeholder={allSameWidth ? undefined : "mixed"}
               value={allSameWidth ? firstCol.width : ""}
-              onChange={(e) => onWidthChange(parseFloat(e.target.value) || 0)}
+              onChange={(e) => {
+                const raw = parseFloat(e.target.value);
+                if (Number.isNaN(raw)) return;
+                onWidthChange(clamp(raw, config.minColumnWidth, config.maxColumnWidth));
+              }}
               aria-label="Column width for selected modules in meters"
             />
             <span>m</span>
@@ -1394,11 +1570,15 @@ function SelectionPanel({
             <input
               type="number"
               step="0.01"
-              min="0.05"
-              max="2"
+              min={heightMin}
+              max={heightMax}
               placeholder={allSameHeight ? undefined : "mixed"}
               value={allSameHeight ? first.height : ""}
-              onChange={(e) => onHeightChange(parseFloat(e.target.value) || 0)}
+              onChange={(e) => {
+                const raw = parseFloat(e.target.value);
+                if (Number.isNaN(raw)) return;
+                onHeightChange(clamp(raw, heightMin, heightMax));
+              }}
               aria-label="Selected modules height in meters"
             />
             <span>m</span>
@@ -1415,7 +1595,11 @@ function SelectionPanel({
                 step="1"
                 placeholder={allSameDrawers ? undefined : "mixed"}
                 value={allSameDrawers ? first.drawerCount : ""}
-                onChange={(e) => onDrawerCountChange(parseInt(e.target.value, 10) || 1)}
+                onChange={(e) => {
+                  const raw = parseInt(e.target.value, 10);
+                  if (Number.isNaN(raw)) return;
+                  onDrawerCountChange(clamp(raw, 1, 6));
+                }}
                 aria-label="Number of drawers in selected modules"
               />
             </dd>
