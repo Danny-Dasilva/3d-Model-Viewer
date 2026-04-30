@@ -5,18 +5,27 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   ArrowLeft,
+  Atom,
   Box,
   CircleDot,
+  Copy,
+  Download,
+  Edit3,
   ExternalLink,
   Eye,
   Layers,
   List,
   Maximize2,
+  MoreVertical,
   Move3D,
+  Palette,
+  PenTool,
   Plus,
   RotateCcw,
   Scissors,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Trash2,
+  Upload
 } from "lucide-react";
 
 const templates = [
@@ -189,6 +198,7 @@ function makeStarter(templateId) {
       // 1 column, 4 stacked drawers (matches old DEFAULT_LAYOUTS.drawers cols=1, rows=4 effective).
       return {
         templateId,
+        name: "Drawers",
         columns: [
           { id: uuid(), width: 0.6, modules: Array.from({ length: 4 }, () => ({
               id: uuid(), type: "drawer", height: 0.18, drawerCount: 1
@@ -200,6 +210,7 @@ function makeStarter(templateId) {
       // 2 banks of 5 stacked drawers each (matches old DEFAULT_LAYOUTS.chest cols=2, rows=5).
       return {
         templateId,
+        name: "Chest",
         columns: Array.from({ length: 2 }, () => ({
           id: uuid(), width: 0.45, modules: Array.from({ length: 5 }, () => ({
             id: uuid(), type: "drawer", height: 0.18, drawerCount: 1
@@ -211,6 +222,7 @@ function makeStarter(templateId) {
       // 5 vertical cubby columns over a single drawer row.
       return {
         templateId,
+        name: "Open Closet",
         columns: Array.from({ length: 5 }, () => ({
           id: uuid(), width: 0.30, modules: [
             { id: uuid(), type: "drawer", height: 0.18, drawerCount: 1 },
@@ -225,6 +237,7 @@ function makeStarter(templateId) {
       // Module order is bottom-to-top.
       return {
         templateId,
+        name: "Closet",
         columns: [
           { id: uuid(), width: 0.6, modules: [
             { id: uuid(), type: "drawer", height: 0.5, drawerCount: 2 }
@@ -247,6 +260,7 @@ function makeStarter(templateId) {
       // 1 column, doors on bottom + drawer on top (Madera's actual Side Table starter).
       return {
         templateId: "sideTable",
+        name: "Side Table",
         columns: [
           { id: uuid(), width: 0.50, modules: [
             { id: uuid(), type: "doors",  height: 0.50, drawerCount: 0 },
@@ -442,8 +456,11 @@ export default function Home() {
   const [tab, setTab] = useState("design");
   const [renderMode, setRenderMode] = useState("solid");
   const [openTarget, setOpenTarget] = useState(0);
+  const [exploded, setExploded] = useState(false);
   const [selectedPart, setSelectedPart] = useState(null);
   const [selectedModuleIds, setSelectedModuleIds] = useState([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
 
   const activeProject = projects.find((p) => p.id === activeId) ?? projects[0];
   const activeTemplate = activeProject.templateId;
@@ -491,6 +508,11 @@ export default function Home() {
   const showSolid = () => setRenderMode("solid");
   const showWire = () => setRenderMode("wire");
   const toggleOpen = () => setOpenTarget((t) => (t > 0 ? 0 : 1));
+  const toggleExploded = () => setExploded((v) => !v);
+  const goNormal = () => {
+    setExploded(false);
+    setOpenTarget(0);
+  };
   const handleResetView = () => snapRequestRef.current?.("reset");
   const handleSnapAxis = (key) => snapRequestRef.current?.(key);
   const handleBack = () => {
@@ -498,6 +520,70 @@ export default function Home() {
     setActiveId("c1");
   };
   const handleOpenLink = () => setRenderMode("wire");
+
+  const renameProject = (newName) => {
+    setProjects((prev) =>
+      prev.map((p) => (p.id === activeId ? { ...p, name: newName } : p))
+    );
+  };
+
+  const exportActive = () => {
+    const wrapper = {
+      formatVersion: 1,
+      designSchemaVersion: 3,
+      assemblyCompilerVersion: 1,
+      technicalRendererVersion: 1,
+      exportedAt: new Date().toISOString(),
+      yjsUpdateBase64: btoa(JSON.stringify({
+        furniture: {
+          schemaVersion: 3,
+          lastAppliedMigrationId: "1740000001000_legacy_furniture_config_keys",
+          columns: activeProject.columns,
+          config: activeProject.config
+        }
+      }))
+    };
+    const blob = new Blob([JSON.stringify(wrapper, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(activeProject.name || "project").replace(/\s+/g, "-")}.madera`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setMenuOpen(false);
+  };
+
+  const duplicateActive = () => {
+    const clone = structuredClone(activeProject);
+    const newId = nextCabinetId();
+    clone.id = newId;
+    clone.name = `${clone.name || "Project"} (copy)`;
+    clone.columns = clone.columns.map((col) => ({
+      ...col,
+      id: uuid(),
+      modules: col.modules.map((m) => ({ ...m, id: uuid() }))
+    }));
+    setProjects((prev) => [...prev, clone]);
+    setActiveId(newId);
+    setMenuOpen(false);
+  };
+
+  const deleteActive = () => {
+    if (!window.confirm("Delete this project?")) return;
+    if (projects.length > 1) {
+      removeActive();
+    } else {
+      setProjects([{ id: "c1", ...makeStarter("closet") }]);
+      setActiveId("c1");
+    }
+    setMenuOpen(false);
+  };
+
+  const onPublish = () => {
+    const data = btoa(JSON.stringify({ project: activeProject, schemaVersion: 1 }));
+    const url = `${location.origin}${location.pathname}#state=${encodeURIComponent(data)}`;
+    navigator.clipboard.writeText(url).then(() => alert("Share link copied to clipboard."));
+  };
 
   const setActiveTemplate = (templateId) => {
     setProjects((prev) =>
@@ -702,21 +788,33 @@ export default function Home() {
     <main className="page-shell">
       <div className="app-frame">
         <AppChrome
-          activeTemplate={activeTemplate ?? "drawers"}
+          activeProject={activeProject}
           tab={tab}
           renderMode={renderMode}
           openOn={openTarget > 0}
-          onTemplateChange={setActiveTemplate}
+          exploded={exploded}
+          menuOpen={menuOpen}
+          renaming={renaming}
           onTabChange={setTab}
           onShowSolid={showSolid}
           onShowWire={showWire}
-          onOpenToggle={toggleOpen}
+          onNormal={goNormal}
+          onToggleOpen={toggleOpen}
+          onToggleExploded={toggleExploded}
           onBack={handleBack}
-          onOpenLink={handleOpenLink}
-          onResetView={handleResetView}
-          onSnapAxis={handleSnapAxis}
-          cameraRef={cameraRef}
+          onOpenMenu={() => setMenuOpen((v) => !v)}
+          onCloseMenu={() => setMenuOpen(false)}
+          onStartRename={() => { setRenaming(true); setMenuOpen(false); }}
+          onCommitRename={(name) => { renameProject(name); setRenaming(false); }}
+          onCancelRename={() => setRenaming(false)}
+          onExport={exportActive}
+          onDuplicate={duplicateActive}
+          onDelete={deleteActive}
+          onPublish={onPublish}
         />
+        <div className="axis-gizmo-floating">
+          <AxisGizmo cameraRef={cameraRef} onSnapAxis={handleSnapAxis} />
+        </div>
 
         {isCutlist ? (
           <CutlistView selectedPart={selectedPart} onSelectPart={setSelectedPart} project={activeProject} />
@@ -764,21 +862,35 @@ export default function Home() {
 }
 
 function AppChrome({
-  activeTemplate,
+  activeProject,
   tab,
   renderMode,
   openOn,
-  onTemplateChange,
+  exploded,
+  menuOpen,
+  renaming,
   onTabChange,
   onShowSolid,
   onShowWire,
-  onOpenToggle,
+  onNormal,
+  onToggleOpen,
+  onToggleExploded,
   onBack,
-  onOpenLink,
-  onResetView,
-  onSnapAxis,
-  cameraRef
+  onOpenMenu,
+  onCloseMenu,
+  onStartRename,
+  onCommitRename,
+  onCancelRename,
+  onExport,
+  onDuplicate,
+  onDelete,
+  onPublish
 }) {
+  const [draftName, setDraftName] = useState(activeProject?.name ?? "");
+  useEffect(() => {
+    if (renaming) setDraftName(activeProject?.name ?? "");
+  }, [renaming, activeProject?.name]);
+
   return (
     <header className="chrome">
       <div className="chrome-left">
@@ -791,25 +903,41 @@ function AppChrome({
           >
             <ArrowLeft size={13} strokeWidth={2.3} />
           </button>
-          <select
-            aria-label="Cabinet template"
-            value={activeTemplate}
-            onChange={(event) => onTemplateChange(event.target.value)}
-          >
-            {templates.map((template) => (
-              <option key={template.id} value={template.id}>
-                {template.name}
-              </option>
-            ))}
-          </select>
+          {renaming ? (
+            <input
+              autoFocus
+              className="title-pill-name-input"
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              onBlur={() => onCommitRename(draftName.trim() || (activeProject?.name ?? "Project"))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.currentTarget.blur();
+                } else if (e.key === "Escape") {
+                  onCancelRename();
+                }
+              }}
+              aria-label="Project name"
+            />
+          ) : (
+            <span className="title-pill-name">{activeProject?.name ?? "Project"}</span>
+          )}
           <button
             type="button"
             className="title-pill-btn"
-            aria-label="Open detail (wireframe view)"
-            onClick={onOpenLink}
+            aria-label="Project menu"
+            onClick={onOpenMenu}
           >
-            <ExternalLink size={12} strokeWidth={2.1} />
+            <MoreVertical size={12} strokeWidth={2.1} />
           </button>
+          <ProjectMenu
+            open={menuOpen}
+            onClose={onCloseMenu}
+            onRename={onStartRename}
+            onExport={onExport}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
         </div>
         <div className="segment">
           <button
@@ -830,41 +958,95 @@ function AppChrome({
       </div>
 
       <div className="chrome-right">
-        <div className="tool-strip">
+        <div className="tool-strip assembly" role="group" aria-label="Assembly preview">
           <IconButton
-            title="Reset view"
-            icon={<Move3D size={14} />}
-            active={false}
-            onClick={onResetView}
-          />
-          <IconButton
-            title="Preview"
-            icon={<Eye size={14} />}
-            active={renderMode === "solid"}
-            onClick={onShowSolid}
-          />
-          <IconButton
-            title="Wireframe"
             icon={<Box size={14} />}
+            title="Normal assembly view"
+            active={!openOn && !exploded}
+            onClick={onNormal}
+          />
+          <IconButton
+            icon={<Layers size={14} />}
+            title="Open doors and drawers preview"
+            active={openOn && !exploded}
+            onClick={onToggleOpen}
+          />
+          <IconButton
+            icon={<Atom size={14} />}
+            title="Space modules view — pull panels apart"
+            active={exploded}
+            onClick={onToggleExploded}
+          />
+        </div>
+        <div className="tool-strip render" role="group" aria-label="Canvas render mode">
+          <IconButton
+            icon={<PenTool size={14} />}
+            title="Technical drawing — outlines only"
             active={renderMode === "wire"}
             onClick={onShowWire}
           />
           <IconButton
-            title="Open / close"
-            icon={<Layers size={14} />}
-            active={openOn}
-            onClick={onOpenToggle}
-          />
-          <IconButton
-            title="Cutlist"
-            icon={<Scissors size={14} />}
-            active={tab === "cutlist"}
-            onClick={() => onTabChange("cutlist")}
+            icon={<Palette size={14} />}
+            title="Render debug — lit mesh with role colors"
+            active={renderMode === "solid"}
+            onClick={onShowSolid}
           />
         </div>
-        <AxisGizmo cameraRef={cameraRef} onSnapAxis={onSnapAxis} />
+        <button
+          type="button"
+          className="action-pill"
+          onClick={onPublish}
+          aria-label="Publish"
+        >
+          <Upload size={13} /> <span>Publish</span>
+        </button>
       </div>
     </header>
+  );
+}
+
+function ProjectMenu({ open, onClose, onRename, onExport, onDuplicate, onDelete }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDocDown = (e) => {
+      const el = e.target;
+      if (el && el.closest && el.closest(".project-menu")) return;
+      if (el && el.closest && el.closest('[aria-label="Project menu"]')) return;
+      onClose();
+    };
+    document.addEventListener("mousedown", onDocDown);
+    return () => document.removeEventListener("mousedown", onDocDown);
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return (
+    <ul className="project-menu" role="menu">
+      <li>
+        <button className="project-menu-item" onClick={onRename}>
+          <Edit3 size={13} />
+          <span>Change name</span>
+        </button>
+      </li>
+      <li>
+        <button className="project-menu-item" onClick={onExport}>
+          <Download size={13} />
+          <span>Export</span>
+        </button>
+      </li>
+      <li>
+        <button className="project-menu-item" onClick={onDuplicate}>
+          <Copy size={13} />
+          <span>Duplicate</span>
+        </button>
+      </li>
+      <li className="separator"></li>
+      <li>
+        <button className="project-menu-item is-destructive" onClick={onDelete}>
+          <Trash2 size={13} />
+          <span>Delete</span>
+        </button>
+      </li>
+    </ul>
   );
 }
 
