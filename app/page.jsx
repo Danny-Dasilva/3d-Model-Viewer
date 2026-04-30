@@ -2041,12 +2041,19 @@ function PanelDrawing({ panel, large = false, showHoles = true }) {
         stroke="currentColor"
         strokeWidth={stroke}
       />
-      {isFront && showHoles ? (
-        <>
-          <circle cx={wMm * 0.42} cy={hMm * 0.18} r={Math.max(8, Math.min(wMm, hMm) * 0.018)} fill="currentColor" />
-          <circle cx={wMm * 0.58} cy={hMm * 0.18} r={Math.max(8, Math.min(wMm, hMm) * 0.018)} fill="currentColor" />
-        </>
-      ) : null}
+      {isFront && showHoles ? (() => {
+        const r = Math.max(6, Math.min(wMm, hMm) * 0.014);
+        const cx1 = wMm * 0.42, cx2 = wMm * 0.58, cy = hMm * 0.18;
+        // Render as hole rings: dark ring + transparent center, simulating drilled bore.
+        return (
+          <>
+            <circle cx={cx1} cy={cy} r={r}        fill="#19130a" stroke="currentColor" strokeWidth={Math.max(1, r * 0.18)} />
+            <circle cx={cx1} cy={cy} r={r * 0.45} fill="#0a0805" />
+            <circle cx={cx2} cy={cy} r={r}        fill="#19130a" stroke="currentColor" strokeWidth={Math.max(1, r * 0.18)} />
+            <circle cx={cx2} cy={cy} r={r * 0.45} fill="#0a0805" />
+          </>
+        );
+      })() : null}
     </svg>
   );
 }
@@ -2186,6 +2193,76 @@ function NestBoard({ panels, onSelectPart, selectedPart }) {
   );
 }
 
+function PartPreview({ part }) {
+  const containerRef = useRef(null);
+  const frameRef = useRef(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return undefined;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 20);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const group = new THREE.Group();
+    const width = Number(part.width) * 3.4;
+    const height = Number(part.height) * 3.4;
+    const depth = Math.max(Number(part.thickness) * 6, 0.05);
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+    scene.add(group);
+
+    addBox(group, {
+      position: [0, 0, 0],
+      size: [width, height, depth],
+      material: "wirePanel"
+    }, "wire");
+
+    // Pull holes only on door/drawer fronts. Inset so they read as holes, not buttons.
+    if (part.role === "door-front" || part.role === "drawer-front") {
+      addSmallBore(group, -width * 0.22, height * 0.08, depth / 2 - 0.012, "wire");
+      addSmallBore(group, width * 0.22, height * 0.08, depth / 2 - 0.012, "wire");
+    }
+
+    camera.position.set(width * 0.46, height * 0.22, 5.2);
+    camera.lookAt(0, 0, 0);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.enablePan = false;
+    controls.target.set(0, 0, 0);
+
+    const resize = () => {
+      renderer.setSize(container.clientWidth, container.clientHeight, false);
+      camera.aspect = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
+      camera.updateProjectionMatrix();
+    };
+
+    const animate = () => {
+      group.rotation.y += 0.003;
+      controls.update();
+      renderer.render(scene, camera);
+      frameRef.current = requestAnimationFrame(animate);
+    };
+
+    resize();
+    animate();
+    window.addEventListener("resize", resize);
+
+    return () => {
+      window.removeEventListener("resize", resize);
+      cancelAnimationFrame(frameRef.current);
+      controls.dispose();
+      disposeObject(group);
+      renderer.dispose();
+      renderer.domElement.remove();
+    };
+  }, [part]);
+
+  return <div className="part-preview" ref={containerRef} />;
+}
+
 function FocusedPart({ part, onClose }) {
   return (
     <div className="focused-part">
@@ -2201,7 +2278,7 @@ function FocusedPart({ part, onClose }) {
         </button>
       </div>
       <div className="focused-drawing-wrap">
-        <PanelDrawing panel={part} large showHoles />
+        <PartPreview part={part} />
       </div>
       <div className="part-meta">
         <span className="part-id">{part.id}</span>
@@ -3191,14 +3268,26 @@ function addDoor(parent, centerX, y, frontZ, width, height, side, mode, openAmou
 }
 
 function addSmallBore(parent, x, y, z, mode) {
-  const geometry = new THREE.CylinderGeometry(0.027, 0.027, 0.026, 20);
-  const material = new THREE.MeshBasicMaterial({
-    color: mode === "wire" ? palette.amberSoft : "#2b2418"
+  // Pull hole = circular disk INSET into the face (negative Z offset relative
+  // to the surface). Renders as a hole, not a button glued on top: a thin
+  // dark ring + a deeper black inner disk give the illusion of depth even
+  // though MeshBasicMaterial is unlit. The caller passes `z` as the surface;
+  // we draw the ring 2mm BEHIND it and the inner well 4mm behind.
+  const ringGeom = new THREE.CircleGeometry(0.011, 24);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: mode === "wire" ? palette.amberSoft : "#1a1208"
   });
-  const bore = new THREE.Mesh(geometry, material);
-  bore.rotation.x = Math.PI / 2;
-  bore.position.set(x, y, z);
-  parent.add(bore);
+  const ring = new THREE.Mesh(ringGeom, ringMat);
+  ring.position.set(x, y, z - 0.002);
+  parent.add(ring);
+
+  const innerGeom = new THREE.CircleGeometry(0.0055, 20);
+  const innerMat = new THREE.MeshBasicMaterial({
+    color: mode === "wire" ? "#241a12" : "#0a0805"
+  });
+  const inner = new THREE.Mesh(innerGeom, innerMat);
+  inner.position.set(x, y, z - 0.004);
+  parent.add(inner);
 }
 
 function makeMaterial(key, mode) {
