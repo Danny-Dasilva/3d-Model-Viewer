@@ -1,22 +1,31 @@
+@import url('https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap');
+
 :root {
   color-scheme: dark;
-  --bg: #120d0d;
-  --bg-panel: #171313;
-  --bg-soft: #211c1b;
+  --bg: oklch(0.216 0.006 56.043);
+  --bg-panel: oklch(0.268 0.007 34.298);
+  --bg-soft: oklch(0.374 0.01 67.558);
+  --accented-bg: oklch(0.374 0.01 67.558);
   --chrome: rgba(25, 22, 22, 0.86);
   --line: rgba(255, 255, 255, 0.08);
-  --text: #f4f0e9;
-  --muted: #8d8580;
-  --amber: #e0ad18;
-  --amber-bright: #f5c623;
+  --text: oklch(0.923 0.003 48.717);
+  --muted: oklch(0.709 0.01 56.259);
+  --text-dim: oklch(0.553 0.013 58.071);
+  --amber: oklch(0.769 0.188 70.08);
+  --amber-bright: oklch(0.828 0.189 84.429);
   --blue: #2e93c6;
   --green: #29dc76;
   --yellow: #dcb418;
   --radius: 8px;
+  --transition-default: 0.15s cubic-bezier(.4, 0, .2, 1);
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  font-size: 14.4px;
 }
 
 html,
@@ -25,15 +34,12 @@ body {
   min-height: 100%;
   margin: 0;
   overflow: hidden;
-  background: #4c494a;
+  background: var(--bg);
   color: var(--text);
   font-family:
-    Inter,
-    ui-sans-serif,
+    "Public Sans",
     system-ui,
     -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
     sans-serif;
   letter-spacing: 0;
 }
@@ -51,7 +57,7 @@ button {
   position: relative;
   width: 100vw;
   height: 100vh;
-  background: #4c494a;
+  background: var(--bg);
 }
 
 .page-shell.cutlist-shell {
@@ -68,7 +74,7 @@ button {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #4c494a;
+  background: var(--bg);
 }
 
 .cutlist-frame {
@@ -118,9 +124,7 @@ button {
   height: 31px;
   border-radius: 999px;
   background: var(--chrome);
-  box-shadow:
-    0 1px 12px rgba(0, 0, 0, 0.16),
-    0 0 0 1px rgba(255, 255, 255, 0.045) inset;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
 }
 
 .title-pill {
@@ -135,8 +139,8 @@ button {
   outline: 0;
   color: var(--text);
   background: transparent;
-  font-size: 13px;
-  font-weight: 650;
+  font-size: 14.4px;
+  font-weight: 400;
   appearance: none;
   cursor: pointer;
 }
@@ -147,8 +151,8 @@ button {
 }
 
 .segment {
-  gap: 2px;
-  padding: 3px;
+  gap: 1.8px;
+  padding: 3.6px;
 }
 
 .segment button {
@@ -158,8 +162,8 @@ button {
   border-radius: 999px;
   color: #bcb6b1;
   background: transparent;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 10.8px;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -173,8 +177,8 @@ button {
 }
 
 .tool-strip {
-  gap: 4px;
-  padding: 3px;
+  gap: 1.8px;
+  padding: 3.6px;
 }
 
 .icon-button {
@@ -187,6 +191,7 @@ button {
   color: #e8e4de;
   background: transparent;
   cursor: pointer;
+  transition: background-color var(--transition-default), color var(--transition-default), transform var(--transition-default);
 }
 
 .icon-button.active {
@@ -451,6 +456,7 @@ button {
   background: #10100f;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--transition-default), border-color var(--transition-default), box-shadow var(--transition-default), transform var(--transition-default);
 }
 
 .param-card span {
@@ -524,6 +530,7 @@ button {
   text-align: left;
   font-size: 9.5px;
   line-height: 1.12;
+  transition: background-color var(--transition-default), color var(--transition-default);
 }
 
 .table-row span {
@@ -615,6 +622,7 @@ button.table-row {
   background: rgba(224, 173, 24, 0.02);
   box-shadow: 3px 3px 0 rgba(224, 173, 24, 0.38) inset;
   cursor: pointer;
+  transition: background-color var(--transition-default), border-color var(--transition-default), box-shadow var(--transition-default), transform var(--transition-default);
 }
 
 .nest-part span {
@@ -768,7 +776,7 @@ button.table-row {
   cursor: pointer;
   height: 100%;
   border-radius: 4px;
-  transition: color 140ms ease-out, background 140ms ease-out;
+  transition: color var(--transition-default), background var(--transition-default);
 }
 .title-pill-btn:hover {
   color: var(--amber-bright);
@@ -802,7 +810,7 @@ button.table-row {
   justify-content: center;
   cursor: pointer;
   z-index: 4;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background var(--transition-default), border-color var(--transition-default), color var(--transition-default);
 }
 .elevation-remove:hover {
   background: rgba(245, 78, 78, 0.18);
@@ -812,12 +820,11 @@ button.table-row {
 
 /* ---------- Polish: hovers, focus rings, transitions ---------- */
 
-.icon-button,
 .segment button {
   transition:
-    background-color 160ms cubic-bezier(0.2, 0, 0, 1),
-    color 160ms cubic-bezier(0.2, 0, 0, 1),
-    transform 160ms cubic-bezier(0.2, 0, 0, 1);
+    background-color var(--transition-default),
+    color var(--transition-default),
+    transform var(--transition-default);
 }
 .icon-button:hover:not(.active),
 .segment button:hover:not(.active) {
@@ -832,9 +839,6 @@ button.table-row {
   outline-offset: 1px;
 }
 
-button.table-row {
-  transition: background-color 120ms ease-out, color 120ms ease-out;
-}
 button.table-row:hover:not(.selected) {
   background: rgba(255, 255, 255, 0.04);
 }
@@ -843,9 +847,7 @@ button.table-row:focus-visible {
   outline-offset: -1px;
 }
 
-.param-card,
-.focused-actions button,
-.nest-part {
+.focused-actions button {
   transition:
     background-color 140ms ease-out,
     border-color 140ms ease-out,
@@ -953,7 +955,7 @@ button.table-row:focus-visible {
   cursor: pointer;
   z-index: 2;
   padding: 0;
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition: transform var(--transition-default), background var(--transition-default);
 }
 .add-module-top { margin-bottom: 4px; }
 .add-column-edge { align-self: center; }
@@ -1104,7 +1106,7 @@ button.table-row:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--transition-default), color var(--transition-default);
 }
 .column-badge:hover:not(:disabled) {
   background: #4a3838;
@@ -1182,7 +1184,7 @@ button.table-row:focus-visible {
   border-radius: 6px;
   cursor: pointer;
   font-size: 13px;
-  transition: background 0.15s ease;
+  transition: background var(--transition-default);
 }
 .delete-module:hover {
   background: rgba(120, 25, 25, 0.32);
