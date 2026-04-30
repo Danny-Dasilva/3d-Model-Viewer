@@ -2718,12 +2718,14 @@ function applyOpenAmount(group, amount) {
 // Mirrors the offsets visible in continuum/madera-fidelity/captured-2026-04-30/
 // 06-closet-remix-design-exploded.png — top deck up, bottom deck down,
 // back panel pushed back along -Z, side panels pushed apart along X.
+// Tuned to match live madera.app exploded offsets (see
+// .claude/cache/exploded-offsets.md for the inspection-derived constants).
 const EXPLODED_OFFSETS = {
-  "top-deck":     { x: 0, y: 0.15, z: 0 },
-  "bottom-deck":  { x: 0, y: -0.05, z: 0 },
-  "back-panel":   { x: 0, y: 0, z: -0.18 },
-  "vertical-side-left":  { x: -0.12, y: 0, z: 0 },
-  "vertical-side-right": { x: 0.12, y: 0, z: 0 }
+  "top-deck":            { x: 0, y:  0.11, z: 0 },
+  "bottom-deck":         { x: 0, y: -0.11, z: 0 },
+  "back-panel":          { x: 0, y: 0, z: -0.1625 },
+  "vertical-side-left":  { x: -0.16, y: 0, z: 0 },
+  "vertical-side-right": { x:  0.16, y: 0, z: 0 }
 };
 
 function applyExplodedOffset(group, amount) {
