@@ -2202,12 +2202,14 @@ function PartPreview({ part }) {
     if (!container) return undefined;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 20);
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 20);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     const group = new THREE.Group();
-    const width = Number(part.width) * 3.4;
-    const height = Number(part.height) * 3.4;
-    const depth = Math.max(Number(part.thickness) * 6, 0.05);
+    // Panel dimensions in scene units = panel meters (no upscale; we move
+    // the camera to match instead, so PerspectiveCamera math behaves naturally).
+    const width = Number(part.width);
+    const height = Number(part.height);
+    const depth = Math.max(Number(part.thickness), 0.005);
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(renderer.domElement);
@@ -2221,11 +2223,16 @@ function PartPreview({ part }) {
 
     // Pull holes only on door/drawer fronts. Inset so they read as holes, not buttons.
     if (part.role === "door-front" || part.role === "drawer-front") {
-      addSmallBore(group, -width * 0.22, height * 0.08, depth / 2 - 0.012, "wire");
-      addSmallBore(group, width * 0.22, height * 0.08, depth / 2 - 0.012, "wire");
+      addSmallBore(group, -width * 0.22, height * 0.32, depth / 2 + 0.0005, "wire");
+      addSmallBore(group, width * 0.22,  height * 0.32, depth / 2 + 0.0005, "wire");
     }
 
-    camera.position.set(width * 0.46, height * 0.22, 5.2);
+    // Frame the panel comfortably: distance scales with the panel's longest dimension
+    // so a tall door (1.2 m) and a small drawer-back (0.2 m) both fit without clipping.
+    // FOV = 38° → half-tan ≈ 0.345; we want the panel to fill ~70% of the frame.
+    const longest = Math.max(width, height);
+    const distance = (longest / 0.70) / (2 * Math.tan(38 * Math.PI / 360)) + depth + 0.4;
+    camera.position.set(distance * 0.32, distance * 0.18, distance);
     camera.lookAt(0, 0, 0);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -3268,25 +3275,28 @@ function addDoor(parent, centerX, y, frontZ, width, height, side, mode, openAmou
 }
 
 function addSmallBore(parent, x, y, z, mode) {
-  // Pull hole = circular disk INSET into the face (negative Z offset relative
-  // to the surface). Renders as a hole, not a button glued on top: a thin
-  // dark ring + a deeper black inner disk give the illusion of depth even
-  // though MeshBasicMaterial is unlit. The caller passes `z` as the surface;
-  // we draw the ring 2mm BEHIND it and the inner well 4mm behind.
-  const ringGeom = new THREE.CircleGeometry(0.011, 24);
+  // Pull hole = two concentric flat disks rendered just in front of the face
+  // surface. Outer disk is dark amber-edged; inner disk is near-black to
+  // simulate a drilled bore. The caller passes `z` already positioned to be
+  // slightly in front of the face front (e.g. faceFront + 0.001 m), so we
+  // just nudge the inner disk an extra 0.0005 m forward to win depth-test
+  // and visibly nest inside the outer disk.
+  const outerR = 0.020;
+  const innerR = 0.009;
+  const ringGeom = new THREE.CircleGeometry(outerR, 28);
   const ringMat = new THREE.MeshBasicMaterial({
     color: mode === "wire" ? palette.amberSoft : "#1a1208"
   });
   const ring = new THREE.Mesh(ringGeom, ringMat);
-  ring.position.set(x, y, z - 0.002);
+  ring.position.set(x, y, z);
   parent.add(ring);
 
-  const innerGeom = new THREE.CircleGeometry(0.0055, 20);
+  const innerGeom = new THREE.CircleGeometry(innerR, 22);
   const innerMat = new THREE.MeshBasicMaterial({
-    color: mode === "wire" ? "#241a12" : "#0a0805"
+    color: mode === "wire" ? "#241a12" : "#070504"
   });
   const inner = new THREE.Mesh(innerGeom, innerMat);
-  inner.position.set(x, y, z - 0.004);
+  inner.position.set(x, y, z + 0.0005);
   parent.add(inner);
 }
 
