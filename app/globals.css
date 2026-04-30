@@ -124,6 +124,7 @@ button {
 }
 
 .title-pill {
+  position: relative;
   gap: 8px;
   min-width: 134px;
   padding: 0 10px 0 9px;
@@ -1186,4 +1187,118 @@ button.table-row:focus-visible {
 }
 .delete-module:hover {
   background: rgba(120, 25, 25, 0.32);
+}
+
+
+/* === Toolbar split: assembly / render / publish === */
+.tool-strip.assembly,
+.tool-strip.render {
+  /* inherit base .tool-strip styles */
+}
+
+.action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #f5f2ee;
+  color: #161313;
+  font-size: 10.8px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow:
+    0 1px 12px rgba(0, 0, 0, 0.16),
+    0 0 0 1px rgba(255, 255, 255, 0.045) inset;
+}
+
+.action-pill:hover {
+  background: #ffffff;
+}
+
+/* === Title pill: static project name + inline rename === */
+.title-pill-name {
+  font-size: 14.4px;
+  font-weight: 400;
+  padding: 0 10px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.title-pill-name-input {
+  font-size: 14.4px;
+  font-weight: 400;
+  padding: 0 10px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  outline: 0;
+  min-width: 120px;
+  height: 22px;
+}
+
+/* === Project menu popover === */
+.project-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  background: var(--bg-panel);
+  border-radius: 8px;
+  padding: 4px;
+  min-width: 180px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  z-index: 30;
+  list-style: none;
+  margin: 0;
+}
+
+.project-menu li {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 13px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.project-menu-item:hover {
+  background: var(--bg-soft);
+}
+
+.project-menu-item.is-destructive {
+  color: #ec8888;
+}
+
+.project-menu-item.is-destructive:hover {
+  background: rgba(120, 25, 25, 0.18);
+}
+
+.project-menu .separator {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.06);
+  margin: 4px 0;
+}
+
+/* === Floating axis gizmo === */
+.axis-gizmo-floating {
+  position: absolute;
+  bottom: 24px;
+  right: 24px;
+  z-index: 5;
+  pointer-events: auto;
 }
