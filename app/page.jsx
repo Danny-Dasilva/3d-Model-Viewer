@@ -7,23 +7,17 @@ import {
   ArrowLeft,
   Atom,
   Box,
-  CircleDot,
   Copy,
   Download,
   Edit3,
-  ExternalLink,
-  Eye,
   Layers,
   List,
   Maximize2,
   MoreVertical,
-  Move3D,
   Palette,
   PenTool,
   Plus,
   RotateCcw,
-  Scissors,
-  SlidersHorizontal,
   Trash2,
   Upload
 } from "lucide-react";
@@ -598,9 +592,16 @@ export function Editor({ project: initialProject, mode = "private" }) {
   };
 
   const onPublish = () => {
-    const data = btoa(JSON.stringify({ project: activeProject, schemaVersion: 1 }));
-    const url = `${location.origin}${location.pathname}#state=${encodeURIComponent(data)}`;
+    const url = getShareUrl();
     navigator.clipboard.writeText(url).then(() => alert("Share link copied to clipboard."));
+  };
+
+  // Public viewers fork the current project into a new private route. The new
+  // /project/[uuid] page seeds a fresh Closet for now — TODO: pass remix payload
+  // via URL fragment so the forked project keeps the original's columns/config.
+  const onRemix = () => {
+    if (typeof window === "undefined") return;
+    window.location.assign(`/project/${uuid()}`);
   };
 
   const setActiveTemplate = (templateId) => {
@@ -807,6 +808,7 @@ export function Editor({ project: initialProject, mode = "private" }) {
       <div className="app-frame">
         <AppChrome
           activeProject={activeProject}
+          mode={mode}
           tab={tab}
           renderMode={renderMode}
           openOn={openTarget > 0}
@@ -829,6 +831,7 @@ export function Editor({ project: initialProject, mode = "private" }) {
           onDuplicate={duplicateActive}
           onDelete={deleteActive}
           onPublish={onPublish}
+          onRemix={onRemix}
         />
         <div className="axis-gizmo-floating">
           <AxisGizmo cameraRef={cameraRef} onSnapAxis={handleSnapAxis} />
@@ -836,6 +839,21 @@ export function Editor({ project: initialProject, mode = "private" }) {
 
         {isCutlist ? (
           <CutlistView selectedPart={selectedPart} onSelectPart={setSelectedPart} project={activeProject} />
+        ) : mode === "public" ? (
+          // Public read-only mode: full-canvas 3D, no design panel.
+          <section className="design-layout public">
+            <ThreeCabinet
+              projects={projects}
+              activeId={activeId}
+              renderMode={renderMode}
+              openTarget={openTarget}
+              exploded={exploded}
+              split={false}
+              cameraRef={cameraRef}
+              controlsRef={controlsRef}
+              snapRequestRef={snapRequestRef}
+            />
+          </section>
         ) : (
           <section className="design-layout split">
             <ColumnTreeDesignPanel
@@ -867,6 +885,7 @@ export function Editor({ project: initialProject, mode = "private" }) {
               activeId={activeId}
               renderMode={renderMode}
               openTarget={openTarget}
+              exploded={exploded}
               split={true}
               cameraRef={cameraRef}
               controlsRef={controlsRef}
@@ -881,6 +900,7 @@ export function Editor({ project: initialProject, mode = "private" }) {
 
 function AppChrome({
   activeProject,
+  mode = "private",
   tab,
   renderMode,
   openOn,
@@ -902,8 +922,10 @@ function AppChrome({
   onExport,
   onDuplicate,
   onDelete,
-  onPublish
+  onPublish,
+  onRemix
 }) {
+  const isPublic = mode === "public";
   const [draftName, setDraftName] = useState(activeProject?.name ?? "");
   useEffect(() => {
     if (renaming) setDraftName(activeProject?.name ?? "");
@@ -940,22 +962,26 @@ function AppChrome({
           ) : (
             <span className="title-pill-name">{activeProject?.name ?? "Project"}</span>
           )}
-          <button
-            type="button"
-            className="title-pill-btn"
-            aria-label="Project menu"
-            onClick={onOpenMenu}
-          >
-            <MoreVertical size={12} strokeWidth={2.1} />
-          </button>
-          <ProjectMenu
-            open={menuOpen}
-            onClose={onCloseMenu}
-            onRename={onStartRename}
-            onExport={onExport}
-            onDuplicate={onDuplicate}
-            onDelete={onDelete}
-          />
+          {!isPublic && (
+            <>
+              <button
+                type="button"
+                className="title-pill-btn"
+                aria-label="Project menu"
+                onClick={onOpenMenu}
+              >
+                <MoreVertical size={12} strokeWidth={2.1} />
+              </button>
+              <ProjectMenu
+                open={menuOpen}
+                onClose={onCloseMenu}
+                onRename={onStartRename}
+                onExport={onExport}
+                onDuplicate={onDuplicate}
+                onDelete={onDelete}
+              />
+            </>
+          )}
         </div>
         <div className="segment">
           <button
@@ -1010,14 +1036,25 @@ function AppChrome({
             onClick={onShowSolid}
           />
         </div>
-        <button
-          type="button"
-          className="action-pill"
-          onClick={onPublish}
-          aria-label="Publish"
-        >
-          <Upload size={13} /> <span>Publish</span>
-        </button>
+        {isPublic ? (
+          <button
+            type="button"
+            className="action-pill"
+            onClick={onRemix}
+            aria-label="Remix"
+          >
+            <Upload size={13} /> <span>Remix</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="action-pill"
+            onClick={onPublish}
+            aria-label="Publish"
+          >
+            <Upload size={13} /> <span>Publish</span>
+          </button>
+        )}
       </div>
     </header>
   );
