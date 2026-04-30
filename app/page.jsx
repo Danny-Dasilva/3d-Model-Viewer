@@ -295,10 +295,31 @@ export default function Home() {
   // M1: state is now an array of "projects" (Madera schema). The legacy adapter
   // (legacyAdapt, defined above) maps these back to the old {id, template, layout}
   // shape so the 5 builders + getElevationBlocks* keep rendering unchanged.
-  const [projects, setProjects] = useState(() => [
-    { id: "c1", ...makeStarter("closet") }
-  ]);
-  const [activeId, setActiveId] = useState("c1");
+  const STORAGE_KEY = "cabinet:projects-v1";
+  const [projects, setProjects] = useState(() => {
+    if (typeof window === "undefined") return [{ id: "c1", ...makeStarter("closet") }];
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [{ id: "c1", ...makeStarter("closet") }];
+      const parsed = JSON.parse(raw);
+      // Migration shim: any project lacking columns[] -> re-seed via makeStarter
+      const migrated = (parsed.projects || []).map((p) =>
+        p.columns ? p : { id: p.id, ...makeStarter(p.template ?? p.templateId ?? "closet") }
+      );
+      return migrated.length ? migrated : [{ id: "c1", ...makeStarter("closet") }];
+    } catch {
+      return [{ id: "c1", ...makeStarter("closet") }];
+    }
+  });
+  const [activeId, setActiveId] = useState(() => {
+    if (typeof window === "undefined") return "c1";
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return "c1";
+      const parsed = JSON.parse(raw);
+      return parsed.activeId || "c1";
+    } catch { return "c1"; }
+  });
   const [tab, setTab] = useState("design");
   const [renderMode, setRenderMode] = useState("solid");
   const [openTarget, setOpenTarget] = useState(0);
@@ -307,6 +328,35 @@ export default function Home() {
 
   const activeProject = projects.find((p) => p.id === activeId) ?? projects[0];
   const activeTemplate = activeProject.templateId;
+
+  // Persist projects + activeId to localStorage on change.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ projects, activeId, schemaVersion: 1 }));
+    } catch {}
+  }, [projects, activeId]);
+
+  // Mount-only: hydrate from #state=... URL fragment if present.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const hash = window.location.hash;
+    if (!hash.startsWith("#state=")) return;
+    try {
+      const decoded = JSON.parse(atob(decodeURIComponent(hash.slice(7))));
+      if (decoded.project) {
+        setProjects([decoded.project]);
+        setActiveId(decoded.project.id);
+        history.replaceState(null, "", window.location.pathname);
+      }
+    } catch (e) { console.warn("Failed to load shared state:", e); }
+  }, []);
+
+  // Build a shareable URL embedding the active project as base64-encoded JSON.
+  const getShareUrl = () => {
+    const data = btoa(JSON.stringify({ project: activeProject, schemaVersion: 1 }));
+    return `${location.origin}${location.pathname}#state=${encodeURIComponent(data)}`;
+  };
 
   // Legacy-shape feed for the unchanged ThreeCabinet + DesignPanel.
   const legacyCabinets = projects.map(legacyAdapt);
