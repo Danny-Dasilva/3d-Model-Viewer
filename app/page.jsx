@@ -272,6 +272,20 @@ function makeStarter(templateId) {
   }
 }
 
+export const SAMPLE_PROJECTS = {
+  "cab-closet":        { templateId: "closet",       name: "Closet" },
+  "cab-double-closet": { templateId: "doubleCloset", name: "Double Closet" },
+  "cab-chest":         { templateId: "chest",        name: "Chest" },
+  "cab-side-table":    { templateId: "sideTable",    name: "Side Table" }
+};
+
+export function loadSampleProject(shortId) {
+  const sample = SAMPLE_PROJECTS[shortId];
+  if (!sample) return null;
+  return { id: shortId, ...makeStarter(sample.templateId), name: sample.name };
+}
+
+export { makeStarter };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // deriveCutlist(columns, config)
@@ -424,34 +438,37 @@ function legacyAdapt(project) {
 let _cabinetIdSeq = 1;
 const nextCabinetId = () => `c${++_cabinetIdSeq}`;
 
-export default function Home() {
+export function Editor({ project: initialProject, mode = "private" }) {
   // M1: state is now an array of "projects" (Madera schema). The legacy adapter
   // (legacyAdapt, defined above) maps these back to the old {id, template, layout}
   // shape so the 5 builders + getElevationBlocks* keep rendering unchanged.
   const STORAGE_KEY = "cabinet:projects-v1";
+  const seed = initialProject ?? { id: "c1", ...makeStarter("closet") };
   const [projects, setProjects] = useState(() => {
-    if (typeof window === "undefined") return [{ id: "c1", ...makeStarter("closet") }];
+    if (typeof window === "undefined") return [seed];
+    // Public read-only mode: never load from localStorage; show only the passed project.
+    if (mode === "public") return [seed];
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return [{ id: "c1", ...makeStarter("closet") }];
+      if (!raw) return [seed];
       const parsed = JSON.parse(raw);
-      // Migration shim: any project lacking columns[] -> re-seed via makeStarter
       const migrated = (parsed.projects || []).map((p) =>
         p.columns ? p : { id: p.id, ...makeStarter(p.template ?? p.templateId ?? "closet") }
       );
-      return migrated.length ? migrated : [{ id: "c1", ...makeStarter("closet") }];
+      return migrated.length ? migrated : [seed];
     } catch {
-      return [{ id: "c1", ...makeStarter("closet") }];
+      return [seed];
     }
   });
   const [activeId, setActiveId] = useState(() => {
-    if (typeof window === "undefined") return "c1";
+    if (typeof window === "undefined") return seed.id;
+    if (mode === "public") return seed.id;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return "c1";
+      if (!raw) return seed.id;
       const parsed = JSON.parse(raw);
-      return parsed.activeId || "c1";
-    } catch { return "c1"; }
+      return parsed.activeId || seed.id;
+    } catch { return seed.id; }
   });
   const [tab, setTab] = useState("design");
   const [renderMode, setRenderMode] = useState("solid");
@@ -468,10 +485,11 @@ export default function Home() {
   // Persist projects + activeId to localStorage on change.
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (mode === "public") return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ projects, activeId, schemaVersion: 1 }));
     } catch {}
-  }, [projects, activeId]);
+  }, [projects, activeId, mode]);
 
   // Mount-only: hydrate from #state=... URL fragment if present.
   useEffect(() => {
@@ -3467,4 +3485,89 @@ function getElevationBlocksLegacy(templateId) {
     ];
   }
   return sharedTall;
+}
+
+// === Home gallery (default export of /) ===
+function MiniElevation({ templateId }) {
+  const starter = makeStarter(templateId);
+  const totalWidth = starter.columns.reduce((acc, col) => acc + col.width, 0);
+  const totalHeight = Math.max(
+    ...starter.columns.map((col) =>
+      col.modules.reduce((acc, m) => acc + (m.height ?? 0), 0)
+    )
+  );
+  if (totalWidth <= 0 || totalHeight <= 0) {
+    return <div className="mini-elev" />;
+  }
+  const VBW = 200;
+  const VBH = 140;
+  const PAD = 8;
+  const innerW = VBW - PAD * 2;
+  const innerH = VBH - PAD * 2;
+  const scale = Math.min(innerW / totalWidth, innerH / totalHeight);
+  const drawnW = totalWidth * scale;
+  const drawnH = totalHeight * scale;
+  const offsetX = (VBW - drawnW) / 2;
+  const offsetY = (VBH - drawnH) / 2 + (innerH - drawnH);
+  let cursorX = offsetX;
+  const rects = [];
+  starter.columns.forEach((col, ci) => {
+    const colW = col.width * scale;
+    let cursorY = offsetY + drawnH;
+    col.modules.forEach((mod, mi) => {
+      const modH = (mod.height ?? 0) * scale;
+      cursorY -= modH;
+      rects.push(
+        <rect
+          key={`${ci}-${mi}`}
+          x={cursorX}
+          y={cursorY}
+          width={colW}
+          height={modH}
+          fill="none"
+          stroke="#d8a41f"
+          strokeWidth="1.2"
+          rx="1"
+        />
+      );
+    });
+    cursorX += colW;
+  });
+  return (
+    <svg className="mini-elev" viewBox={`0 0 ${VBW} ${VBH}`} aria-hidden="true">
+      {rects}
+    </svg>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <main className="home-shell">
+      <header className="home-header">
+        <div className="home-brand">
+          <svg className="home-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+            <circle cx="11" cy="16" r="4" fill="currentColor" />
+            <circle cx="21" cy="16" r="4" fill="currentColor" />
+          </svg>
+          <h1>Madera</h1>
+          <p>Simple furniture builder</p>
+        </div>
+        <button className="signin-pill" type="button" aria-label="Sign in">Sign in</button>
+      </header>
+      <section className="home-gallery">
+        {Object.entries(SAMPLE_PROJECTS).map(([shortId, info]) => (
+          <a key={shortId} href={`/p/${shortId}`} className="home-card">
+            <div className="home-card-preview">
+              <MiniElevation templateId={info.templateId} />
+            </div>
+            <h2 className="home-card-name">{info.name}</h2>
+          </a>
+        ))}
+      </section>
+      <div className="home-import">
+        <input type="file" accept=".madera" id="madera-file" />
+        <label htmlFor="madera-file">Choose File</label>
+      </div>
+    </main>
+  );
 }

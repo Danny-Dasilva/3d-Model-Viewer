@@ -1,8 +1,8 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "Cabinet Configurator",
-  description: "Three.js cabinet configurator prototype"
+  title: "Madera",
+  description: "Simple furniture builder"
 };
 
 export default function RootLayout({ children }) {

@@ -1303,7 +1303,7 @@ button.table-row:focus-visible {
 
 .cutlist-warning-card:hover span {
   background: var(--amber-bright, #f5c623);
-=======
+}
 
 /* === Toolbar split: assembly / render / publish === */
 .tool-strip.assembly,
@@ -1416,4 +1416,123 @@ button.table-row:focus-visible {
   right: 24px;
   z-index: 5;
   pointer-events: auto;
+}
+/* === Home gallery (/) === */
+.home-shell {
+  min-height: 100vh;
+  background: var(--bg);
+  padding: 48px 24px;
+}
+.home-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+.home-brand {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 12px;
+  flex: 1;
+}
+.home-logo {
+  color: var(--amber-bright);
+  align-self: center;
+}
+.home-brand h1 {
+  font-size: 28px;
+  font-weight: 600;
+  margin: 0;
+}
+.home-brand p {
+  color: var(--muted);
+  margin: 0;
+  font-size: 14.4px;
+}
+.signin-pill {
+  background: #f5f2ee;
+  color: #161313;
+  border: none;
+  border-radius: 9999px;
+  padding: 8px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.home-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
+  max-width: 960px;
+  margin: 48px auto;
+}
+.home-card {
+  background: var(--bg-panel);
+  border-radius: 16px;
+  padding: 24px;
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.15s;
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 280px;
+}
+.home-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+.home-card-preview {
+  flex: 1;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+}
+.home-card-preview .mini-elev {
+  width: 100%;
+  max-width: 240px;
+  height: auto;
+}
+.home-card-name {
+  text-align: center;
+  font-size: 16px;
+  font-weight: 500;
+  margin: 0;
+  color: var(--text);
+}
+.home-import {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+.home-import input[type="file"] {
+  display: none;
+}
+.home-import label {
+  background: var(--bg-panel);
+  color: var(--text);
+  border: 1px solid var(--bg-panel);
+  padding: 8px 16px;
+  border-radius: 9999px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.page-not-found {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 80px 24px;
+  text-align: center;
+  color: var(--text);
+}
+.page-not-found a {
+  color: var(--amber-bright);
 }
