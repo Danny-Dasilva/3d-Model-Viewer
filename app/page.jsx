@@ -27,51 +27,42 @@ const templates = [
   { id: "sideTable", name: "Side Table" }
 ];
 
-const panelRows = [
-  ["B1", "back-panel", "vertical-y", "0.726", "0.276", "0.004", "2"],
-  ["D1", "drawer-back", "vertical-y", "0.577", "0.098", "0.018", "10"],
-  ["D2", "drawer-bottom", "horizontal-xz", "0.247", "0.377", "0.004", "10"],
-  ["D3", "drawer-front", "vertical-xy", "0.774", "0.143", "0.018", "2"],
-  ["D4", "drawer-front", "vertical-xy", "0.774", "0.143", "0.018", "2"],
-  ["D5", "drawer-front", "vertical-xy", "0.774", "0.145", "0.018", "2"],
-  ["D6", "drawer-front", "vertical-xy", "0.774", "0.145", "0.018", "2"],
-  ["D7", "drawer-front", "vertical-xy", "0.774", "0.148", "0.018", "2"],
-  ["D8", "drawer-side", "vertical-yz", "0.377", "0.098", "0.018", "10"],
-  ["D9", "drawer-side", "vertical-yz", "0.377", "0.098", "0.018", "10"],
-  ["H1", "horizontal-deck", "horizontal-xz", "0.774", "0.476", "0.018", "2"],
-  ["H2", "horizontal-deck", "horizontal-xz", "0.778", "0.476", "0.018", "2"],
-  ["S1", "vertical-side", "vertical-yz", "0.450", "0.850", "0.018", "1"],
-  ["S2", "vertical-side", "vertical-yz", "0.450", "0.850", "0.018", "1"]
-].map(([id, name, orientation, width, height, thickness, qty]) => ({
-  id,
-  name,
-  orientation,
-  width,
-  height,
-  thickness,
-  qty
-}));
+// Per-role orientation lookup. Used by both the cutlist table and the SVG drawing.
+const ROLE_ORIENTATION = {
+  "back-panel": "vertical-xy",
+  "vertical-side": "vertical-yz",
+  "horizontal-deck": "horizontal-xz",
+  "drawer-back": "vertical-xy",
+  "drawer-bottom": "horizontal-xz",
+  "drawer-front": "vertical-xy",
+  "drawer-side": "vertical-yz",
+  "door-front": "vertical-xy"
+};
 
-const machiningRows = [
-  // operation,    panel,           face,    diameter, depth,   width,   length,  through
-  ["rail-cut",    "drawer-back",   "front", "0.005", "0.005", "0.004", "0.774", "no"],
-  ["mill",        "drawer-front",  "back",  "0.005", "0.005", "0.080", "0.751", "yes"],
-  ["rail-cut",    "drawer-side",   "front", "0.005", "0.005", "0.004", "0.377", "no"],
-  ["rail-cut",    "drawer-side",   "front", "0.005", "0.005", "0.004", "0.377", "no"],
-  ["drill",       "drawer-front",  "front", "0.006", "0.014", "0.006", "0.018", "yes"],
-  ["drill",       "drawer-front",  "front", "0.006", "0.014", "0.006", "0.018", "yes"],
-  ["rebate",      "vertical-side", "inside","0.004", "0.008", "0.004", "0.850", "no"],
-  ["line-bore",   "vertical-side", "inside","0.003", "0.010", "0.005", "0.420", "yes"]
-].map(([operation, panel, face, diameter, depth, width, length, through]) => ({
-  operation,
-  panel,
-  face,
-  diameter,
-  depth,
-  width,
-  length,
-  through
-}));
+// Per-role ID prefix for the grouped panel IDs (B1, O1, D1, H1, S1, ...).
+const ROLE_ID_PREFIX = {
+  "back-panel": "B",
+  "door-front": "O",
+  "drawer-back": "D",
+  "drawer-bottom": "D",
+  "drawer-front": "D",
+  "drawer-side": "D",
+  "horizontal-deck": "H",
+  "vertical-side": "S"
+};
+
+const ROLE_GROUP_ORDER = [
+  "back-panel",
+  "door-front",
+  "drawer-back",
+  "drawer-bottom",
+  "drawer-front",
+  "drawer-side",
+  "horizontal-deck",
+  "vertical-side"
+];
+
+const round3 = (n) => Math.round(n * 1000) / 1000;
 
 // Pixel-sampled directly from the reference mp4 (858×720 hires extraction).
 // `palette` holds the canonical LIT-face colors. With MeshBasicMaterial the
@@ -265,6 +256,134 @@ function makeStarter(templateId) {
         config: c
       };
   }
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// deriveCutlist(columns, config)
+// Pure function. Walks columns[]/modules[] + config and produces a cutlist:
+//   { panels: [{ id, role, orientation, width, height, thickness, qty }, ...],
+//     ops:    [{ operation, panel, face, diameter?, depth, width, length, through, qty }, ...] }
+// Panels are grouped by (role, width, height, thickness) and ID'd by role-prefix sequence.
+// ─────────────────────────────────────────────────────────────────────────────
+function deriveCutlist(columns, config) {
+  const c = config;
+  const rawPanels = []; // before grouping
+  const opsRaw = [];
+
+  for (const column of columns) {
+    const totalColH = column.modules.reduce((s, m) => s + m.height, 0);
+
+    // Carcass: 2x vertical-side, 1x top-deck, 1x bottom-deck, 1x back-panel.
+    rawPanels.push(
+      { role: "vertical-side", width: c.depth, height: totalColH, thickness: c.panelThickness },
+      { role: "vertical-side", width: c.depth, height: totalColH, thickness: c.panelThickness },
+      { role: "horizontal-deck", width: column.width - 2 * c.panelThickness, height: c.depth, thickness: c.panelThickness },
+      { role: "horizontal-deck", width: column.width - 2 * c.panelThickness, height: c.depth, thickness: c.panelThickness },
+      { role: "back-panel", width: column.width, height: totalColH, thickness: c.backPanelThickness }
+    );
+
+    // Per-module parts.
+    for (const m of column.modules) {
+      if (m.type === "drawer") {
+        const dc = Math.max(1, m.drawerCount || 1);
+        const drawerH = m.height / dc;
+        for (let i = 0; i < dc; i++) {
+          rawPanels.push(
+            { role: "drawer-front", width: column.width - 2 * c.panelThickness - 2 * c.frontReveal, height: drawerH - 2 * c.frontClearance, thickness: c.panelThickness },
+            { role: "drawer-back", width: column.width - 2 * c.panelThickness - c.drawerInnerInset * 2, height: drawerH * 0.7, thickness: c.panelThickness },
+            { role: "drawer-side", width: c.depth - c.drawerDepthInset, height: drawerH * 0.7, thickness: c.panelThickness },
+            { role: "drawer-side", width: c.depth - c.drawerDepthInset, height: drawerH * 0.7, thickness: c.panelThickness },
+            { role: "drawer-bottom", width: column.width - 2 * c.panelThickness - c.drawerInnerInset * 2, height: c.depth - c.drawerDepthInset, thickness: c.backPanelThickness }
+          );
+        }
+      } else if (m.type === "doors") {
+        rawPanels.push(
+          { role: "door-front", width: column.width / 2 - c.frontReveal, height: m.height - 2 * c.frontClearance, thickness: c.panelThickness },
+          { role: "door-front", width: column.width / 2 - c.frontReveal, height: m.height - 2 * c.frontClearance, thickness: c.panelThickness }
+        );
+      } else if (m.type === "left-door" || m.type === "right-door") {
+        rawPanels.push(
+          { role: "door-front", width: column.width - 2 * c.frontReveal, height: m.height - 2 * c.frontClearance, thickness: c.panelThickness }
+        );
+      } else if (m.type === "shelf") {
+        rawPanels.push(
+          { role: "horizontal-deck", width: column.width - 2 * c.panelThickness, height: c.depth, thickness: c.panelThickness }
+        );
+      }
+    }
+  }
+
+  // ── Group identical panels by (role, w, h, thickness). Round to 3 decimals.
+  const groupKey = (p) => `${p.role}|${round3(p.width)}|${round3(p.height)}|${round3(p.thickness)}`;
+  const groupMap = new Map();
+  for (const p of rawPanels) {
+    const key = groupKey(p);
+    const existing = groupMap.get(key);
+    if (existing) existing.qty += 1;
+    else groupMap.set(key, {
+      role: p.role,
+      orientation: ROLE_ORIENTATION[p.role] || "vertical-xy",
+      width: round3(p.width),
+      height: round3(p.height),
+      thickness: round3(p.thickness),
+      qty: 1
+    });
+  }
+
+  // ── Sort: by role (canonical order), then by (width desc, height desc) for stable IDs.
+  const grouped = Array.from(groupMap.values()).sort((a, b) => {
+    const ai = ROLE_GROUP_ORDER.indexOf(a.role);
+    const bi = ROLE_GROUP_ORDER.indexOf(b.role);
+    if (ai !== bi) return ai - bi;
+    if (b.width !== a.width) return b.width - a.width;
+    return b.height - a.height;
+  });
+
+  // ── Assign sequential IDs per role-prefix.
+  const prefixCounter = {};
+  const panels = grouped.map((p) => {
+    const prefix = ROLE_ID_PREFIX[p.role] || "X";
+    prefixCounter[prefix] = (prefixCounter[prefix] || 0) + 1;
+    return { id: `${prefix}${prefixCounter[prefix]}`, ...p };
+  });
+
+  // ── Derive machining ops per panel.
+  for (const p of panels) {
+    if (p.role === "drawer-back" || p.role === "drawer-bottom" || p.role === "drawer-front" || p.role === "drawer-side" || p.role === "horizontal-deck" || p.role === "vertical-side") {
+      // rail-cut on front + back face. Length = the longer panel side.
+      const length = round3(Math.max(p.width, p.height));
+      opsRaw.push(
+        { operation: "rail-cut", panel: p.id, face: "front", diameter: "—", depth: 0.005, width: 0.021, length, through: "no", qty: p.qty },
+        { operation: "rail-cut", panel: p.id, face: "back",  diameter: "—", depth: 0.005, width: 0.021, length, through: "no", qty: p.qty }
+      );
+    }
+    if (p.role === "door-front" || p.role === "drawer-front") {
+      // 2 pull-holes per panel × panel qty.
+      opsRaw.push({
+        operation: "through-hole",
+        panel: p.id,
+        face: "front",
+        diameter: c.pullHoleDiameter,
+        depth: c.panelThickness,
+        width: c.pullHoleDiameter,
+        length: c.pullHoleDiameter,
+        through: "yes",
+        qty: 2 * p.qty
+      });
+    }
+  }
+
+  // Round numeric fields on ops for display.
+  const ops = opsRaw.map((o) => ({
+    ...o,
+    diameter: typeof o.diameter === "number" ? round3(o.diameter) : o.diameter,
+    depth: round3(o.depth),
+    width: round3(o.width),
+    length: round3(o.length)
+  }));
+
+  return { panels, ops };
 }
 
 // Legacy adapter: derive the OLD `{ id, template, layout }` shape from the NEW
@@ -600,7 +719,7 @@ export default function Home() {
         />
 
         {isCutlist ? (
-          <CutlistView selectedPart={selectedPart} onSelectPart={setSelectedPart} />
+          <CutlistView selectedPart={selectedPart} onSelectPart={setSelectedPart} project={activeProject} />
         ) : (
           <section className="design-layout split">
             <ColumnTreeDesignPanel
@@ -1661,8 +1780,60 @@ function ElevationDiagram({ templateId, layout, dragPreview }) {
   );
 }
 
-function CutlistView({ selectedPart, onSelectPart }) {
-  const selected = panelRows.find((row) => row.id === selectedPart);
+function PanelDrawing({ panel, large = false, showHoles = true }) {
+  // Render a static SVG technical drawing of a panel: amber-stroke rectangle,
+  // optional pull-hole markers for door/drawer fronts. Aspect ratio mirrors
+  // the panel's real proportions (width:height in millimetres).
+  const wMm = Math.max(1, Number(panel.width) * 1000);
+  const hMm = Math.max(1, Number(panel.height) * 1000);
+  const isFront = panel.role === "door-front" || panel.role === "drawer-front";
+  const stroke = large ? 6 : 3;
+  return (
+    <svg
+      className="panel-drawing"
+      viewBox={`0 0 ${wMm} ${hMm}`}
+      preserveAspectRatio="xMidYMid meet"
+      aria-hidden="true"
+    >
+      <rect
+        x={stroke / 2}
+        y={stroke / 2}
+        width={wMm - stroke}
+        height={hMm - stroke}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={stroke}
+      />
+      {isFront && showHoles ? (
+        <>
+          <circle cx={wMm * 0.42} cy={hMm * 0.18} r={Math.max(8, Math.min(wMm, hMm) * 0.018)} fill="currentColor" />
+          <circle cx={wMm * 0.58} cy={hMm * 0.18} r={Math.max(8, Math.min(wMm, hMm) * 0.018)} fill="currentColor" />
+        </>
+      ) : null}
+    </svg>
+  );
+}
+
+function CutlistView({ selectedPart, onSelectPart, project }) {
+  const { panels, ops } = useMemo(
+    () => deriveCutlist(project.columns, project.config),
+    [project.columns, project.config]
+  );
+  const selected = panels.find((row) => row.id === selectedPart);
+
+  // First-visit NO GUARANTEE warning.
+  const [warnDismissed, setWarnDismissed] = useState(true);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const dismissed = sessionStorage.getItem("cabinet:cutlist-warning-dismissed");
+    if (!dismissed) setWarnDismissed(false);
+  }, []);
+  const dismissWarning = () => {
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("cabinet:cutlist-warning-dismissed", "1");
+    }
+    setWarnDismissed(true);
+  };
 
   return (
     <section className="cutlist-view">
@@ -1670,15 +1841,15 @@ function CutlistView({ selectedPart, onSelectPart }) {
         <h2>Panel cutlist</h2>
         <div className="data-table panel-table" role="table" aria-label="Panel cutlist">
           <div className="table-row table-head" role="row">
-            <span>Part</span>
-            <span>Name</span>
+            <span>Group ID</span>
+            <span>Role</span>
             <span>Orientation</span>
             <span>Width</span>
             <span>Height</span>
             <span>Thickness</span>
             <span>Qty</span>
           </div>
-          {panelRows.map((row) => (
+          {panels.map((row) => (
             <button
               key={row.id}
               className={row.id === selectedPart ? "table-row selected" : "table-row"}
@@ -1686,11 +1857,11 @@ function CutlistView({ selectedPart, onSelectPart }) {
               onClick={() => onSelectPart(row.id)}
             >
               <span className="part-id">{row.id}</span>
-              <span>{row.name}</span>
+              <span>{row.role}</span>
               <span>{row.orientation}</span>
-              <span>{row.width}</span>
-              <span>{row.height}</span>
-              <span>{row.thickness}</span>
+              <span>{row.width.toFixed(3)}</span>
+              <span>{row.height.toFixed(3)}</span>
+              <span>{row.thickness.toFixed(3)}</span>
               <span>{row.qty}</span>
             </button>
           ))}
@@ -1707,24 +1878,26 @@ function CutlistView({ selectedPart, onSelectPart }) {
             <span>Width</span>
             <span>Length</span>
             <span>Through</span>
+            <span>Qty</span>
           </div>
-          {machiningRows.map((row, index) => {
-            const target = panelRows.find((p) => p.name === row.panel);
+          {ops.map((row, index) => {
+            const target = panels.find((p) => p.id === row.panel);
             return (
               <button
                 type="button"
                 className="table-row machining-row"
-                key={`${row.operation}-${index}`}
+                key={`${row.operation}-${row.panel}-${index}`}
                 onClick={target ? () => onSelectPart(target.id) : undefined}
               >
                 <span>{row.operation}</span>
                 <span>{row.panel}</span>
                 <span>{row.face}</span>
-                <span>{row.diameter}</span>
-                <span>{row.depth}</span>
-                <span>{row.width}</span>
-                <span>{row.length}</span>
+                <span>{typeof row.diameter === "number" ? row.diameter.toFixed(3) : row.diameter}</span>
+                <span>{row.depth.toFixed(3)}</span>
+                <span>{row.width.toFixed(3)}</span>
+                <span>{row.length.toFixed(3)}</span>
                 <span>{row.through}</span>
+                <span>{row.qty}</span>
               </button>
             );
           })}
@@ -1735,40 +1908,43 @@ function CutlistView({ selectedPart, onSelectPart }) {
         {selected ? (
           <FocusedPart part={selected} onClose={() => onSelectPart(null)} />
         ) : (
-          <NestBoard onSelectPart={onSelectPart} selectedPart={selectedPart} />
+          <NestBoard panels={panels} onSelectPart={onSelectPart} selectedPart={selectedPart} />
         )}
       </div>
+
+      {!warnDismissed ? (
+        <div className="cutlist-warning-overlay" role="dialog" aria-label="Cutlist warning">
+          <button type="button" className="cutlist-warning-card" onClick={dismissWarning}>
+            <strong>NO GUARANTEE</strong>
+            <p>This cutlist is approximate. Verify all dimensions against your build before cutting material.</p>
+            <span>OK</span>
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }
 
-function NestBoard({ onSelectPart, selectedPart }) {
-  // Structured grid covering all 14 panels (B1, D1-D9, H1-H2, S1-S2).
-  const order = panelRows.map((row) => row.id);
-  const cols = 4;
-  const rows = Math.ceil(order.length / cols);
+function NestBoard({ panels, onSelectPart, selectedPart }) {
+  // Flow-grid of panel cards. Each card shows a static amber-line technical
+  // drawing of the panel at its true aspect ratio, plus a `× N` quantity
+  // multiplier in the top-left and a small white ID badge inside the bottom-left.
   return (
     <div className="nest-board">
-      {order.map((id, i) => {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        return (
-          <button
-            key={id}
-            type="button"
-            className={`nest-part${id === selectedPart ? " is-selected" : ""}`}
-            style={{
-              left: `calc(${(col / cols) * 100}% + 14px)`,
-              top: `calc(${(row / rows) * 100}% + 14px)`,
-              width: `calc(${100 / cols}% - 28px)`,
-              height: `calc(${100 / rows}% - 28px)`
-            }}
-            onClick={() => onSelectPart(id)}
-          >
-            <span>{id}</span>
-          </button>
-        );
-      })}
+      {panels.map((panel) => (
+        <button
+          key={panel.id}
+          type="button"
+          className={`nest-part${panel.id === selectedPart ? " is-selected" : ""}`}
+          onClick={() => onSelectPart(panel.id)}
+        >
+          <div className="nest-qty">{`× ${panel.qty}`}</div>
+          <div className="nest-drawing">
+            <PanelDrawing panel={panel} />
+          </div>
+          <span className="nest-id">{panel.id}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -1787,13 +1963,16 @@ function FocusedPart({ part, onClose }) {
           <List size={13} />
         </button>
       </div>
-      <PartPreview part={part} />
+      <div className="focused-drawing-wrap">
+        <PanelDrawing panel={part} large showHoles />
+      </div>
       <div className="part-meta">
         <span className="part-id">{part.id}</span>
-        <span>{part.name}</span>
+        <span>{part.role}</span>
         <span>
-          {part.width} x {part.height} x {part.thickness} m
+          {Number(part.width).toFixed(3)} x {Number(part.height).toFixed(3)} x {Number(part.thickness).toFixed(3)} m
         </span>
+        <span>{`× ${part.qty}`}</span>
       </div>
     </div>
   );
@@ -2240,73 +2419,6 @@ function ThreeCabinet({
   }, [projects, renderMode, split]);
 
   return <div className="three-stage" ref={containerRef} />;
-}
-
-function PartPreview({ part }) {
-  const containerRef = useRef(null);
-  const frameRef = useRef(null);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return undefined;
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 20);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    const group = new THREE.Group();
-    const width = Number(part.width) * 3.4;
-    const height = Number(part.height) * 3.4;
-    const depth = Math.max(Number(part.thickness) * 6, 0.05);
-
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    container.appendChild(renderer.domElement);
-    scene.add(group);
-
-    addBox(group, {
-      position: [0, 0, 0],
-      size: [width, height, depth],
-      material: "wirePanel"
-    }, "wire");
-
-    addSmallBore(group, -width * 0.22, height * 0.08, depth / 2 + 0.01, "wire");
-    addSmallBore(group, width * 0.22, height * 0.08, depth / 2 + 0.01, "wire");
-
-    camera.position.set(width * 0.46, height * 0.22, 5.2);
-    camera.lookAt(0, 0, 0);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.enablePan = false;
-    controls.target.set(0, 0, 0);
-
-    const resize = () => {
-      renderer.setSize(container.clientWidth, container.clientHeight, false);
-      camera.aspect = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
-      camera.updateProjectionMatrix();
-    };
-
-    const animate = () => {
-      group.rotation.y += 0.003;
-      controls.update();
-      renderer.render(scene, camera);
-      frameRef.current = requestAnimationFrame(animate);
-    };
-
-    resize();
-    animate();
-    window.addEventListener("resize", resize);
-
-    return () => {
-      window.removeEventListener("resize", resize);
-      cancelAnimationFrame(frameRef.current);
-      controls.dispose();
-      disposeObject(group);
-      renderer.dispose();
-      renderer.domElement.remove();
-    };
-  }, [part]);
-
-  return <div className="part-preview" ref={containerRef} />;
 }
 
 function applyOpenAmount(group, amount) {

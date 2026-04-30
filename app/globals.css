@@ -507,12 +507,12 @@ button {
 
 .panel-table {
   max-height: 352px;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .machining-table {
   max-height: 178px;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .table-row {
@@ -542,7 +542,7 @@ button {
 
 .machining-table .table-row,
 .machining-table .machining-row {
-  grid-template-columns: 0.9fr 1.08fr 0.6fr 0.66fr 0.6fr 0.6fr 0.66fr 0.5fr;
+  grid-template-columns: 0.9fr 1.08fr 0.6fr 0.66fr 0.6fr 0.6fr 0.66fr 0.5fr 0.4fr;
 }
 .machining-table .machining-row {
   background: transparent;
@@ -600,45 +600,70 @@ button.table-row {
 
 .nest-board {
   position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 18px;
   width: 100%;
   height: 100%;
   min-height: 480px;
-  overflow: hidden;
+  padding: 18px;
+  overflow-y: auto;
   background: #130f0f;
-}
-
-.nest-board::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  opacity: 0.18;
-  background-image: radial-gradient(circle, #777 1px, transparent 1.5px);
-  background-size: 24px 24px;
+  color: var(--amber);
 }
 
 .nest-part {
-  position: absolute;
-  border: 2px solid var(--amber);
-  background: rgba(224, 173, 24, 0.02);
-  box-shadow: 3px 3px 0 rgba(224, 173, 24, 0.38) inset;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 130px;
+  padding: 14px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--amber);
   cursor: pointer;
   transition: background-color var(--transition-default), border-color var(--transition-default), box-shadow var(--transition-default), transform var(--transition-default);
 }
 
-.nest-part span {
+.nest-part .nest-drawing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.nest-part .panel-drawing {
+  max-width: 100%;
+  max-height: 100%;
+  display: block;
+}
+
+.nest-qty {
   position: absolute;
-  left: -12px;
-  bottom: -14px;
+  top: 6px;
+  left: 8px;
+  color: #f3eee8;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.nest-part .nest-id {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
   display: grid;
   place-items: center;
-  width: 23px;
-  height: 23px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   color: #1b1713;
   background: #f3f1ec;
   font-size: 10px;
   font-weight: 800;
-  transform: rotate(var(--counter-rotate, 0deg));
 }
 
 .focused-part {
@@ -647,11 +672,28 @@ button.table-row {
   height: calc(100% - 4px);
   min-height: 490px;
   overflow: hidden;
-  border: 2px solid rgba(224, 173, 24, 0.9);
-  border-radius: 8px;
-  background:
-    radial-gradient(circle at center, rgba(255, 255, 255, 0.03), transparent 28%),
-    #160f0f;
+  background: #130f0f;
+  color: var(--amber);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.focused-drawing-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 48px 24px 64px;
+  box-sizing: border-box;
+}
+
+.focused-part svg.panel-drawing {
+  max-width: min(480px, 80%);
+  max-height: min(480px, 75%);
+  display: block;
+  color: var(--amber);
 }
 
 .focused-actions {
@@ -673,17 +715,6 @@ button.table-row {
   color: #efe8e2;
   background: rgba(255, 255, 255, 0.05);
   cursor: pointer;
-}
-
-.part-preview {
-  width: 100%;
-  height: 100%;
-}
-
-.part-preview canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 
 .part-meta {
@@ -871,31 +902,16 @@ button.table-row:focus-visible {
 .plus-handle.right:hover:not(.is-dragging) { transform: translate(50%, -50%) scale(1.12); }
 .plus-handle:hover { background: #fff0a0; }
 
-/* Nest board: structured-grid panels with center milling-line + selection state */
-.nest-part {
-  position: absolute;
-  border: 2px solid var(--amber);
-  background: rgba(224, 173, 24, 0.02);
-  cursor: pointer;
-}
-.nest-part::before {
-  content: "";
-  position: absolute;
-  left: 14%;
-  right: 14%;
-  top: 50%;
-  height: 2px;
-  background: var(--amber);
-  opacity: 0.7;
-  pointer-events: none;
-}
-.nest-part:hover {
-  background: rgba(224, 173, 24, 0.08);
+/* Nest board: flow-grid of amber technical-drawing cards. */
+.nest-part:hover .panel-drawing rect {
+  stroke: var(--amber-bright);
 }
 .nest-part.is-selected {
-  border-color: var(--amber-bright);
-  background: rgba(245, 198, 35, 0.1);
-  box-shadow: 0 0 0 1px var(--amber-bright) inset;
+  color: var(--amber-bright);
+}
+.nest-part.is-selected .panel-drawing rect {
+  stroke: var(--amber-bright);
+  stroke-width: 4;
 }
 
 
@@ -1227,4 +1243,62 @@ button.table-row:focus-visible {
 }
 .delete-module:hover {
   background: rgba(120, 25, 25, 0.32);
+}
+
+/* ============================================================
+   NO GUARANTEE first-visit warning modal
+   ============================================================ */
+.cutlist-warning-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 8, 8, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.cutlist-warning-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 360px;
+  padding: 28px 32px;
+  border: 2px solid var(--amber, #d8a41f);
+  border-radius: 10px;
+  background: #1a1412;
+  color: #f3eee8;
+  cursor: pointer;
+  text-align: center;
+  font-family: inherit;
+}
+
+.cutlist-warning-card strong {
+  color: var(--amber-bright, #f5c623);
+  font-size: 18px;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+
+.cutlist-warning-card p {
+  margin: 0;
+  color: #cfc6bf;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.cutlist-warning-card span {
+  margin-top: 8px;
+  padding: 6px 18px;
+  border-radius: 4px;
+  background: var(--amber, #d8a41f);
+  color: #19130a;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.cutlist-warning-card:hover span {
+  background: var(--amber-bright, #f5c623);
 }
