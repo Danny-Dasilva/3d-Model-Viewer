@@ -1763,3 +1763,107 @@ button.table-row:focus-visible {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* --- pv: readouts, warnings, f3d mapping editor, history buttons --------- */
+
+.pv-readouts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.pv-readout {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.8rem;
+}
+
+.pv-readout-label {
+  color: var(--text-dim);
+}
+
+.pv-readout-value {
+  color: var(--amber-bright);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pv-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in oklch, var(--amber) 45%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--amber) 10%, var(--bg-panel));
+}
+
+.pv-warnings p {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--amber-bright);
+}
+
+.pv-param-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.pv-param-hint {
+  font-weight: 600;
+  color: var(--amber-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.pv-map {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pv-map-row {
+  display: grid;
+  grid-template-columns: 1fr auto minmax(120px, 45%);
+  gap: 6px;
+  align-items: center;
+  font-size: 0.74rem;
+}
+
+.pv-map-row code {
+  color: var(--amber-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pv-map-value {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.pv-map-row select {
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.74rem;
+}
+
+.pv-map-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.icon-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}

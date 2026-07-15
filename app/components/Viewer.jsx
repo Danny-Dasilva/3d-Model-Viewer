@@ -20,6 +20,7 @@ import {
 } from "../lib/npr";
 
 const TARGET_SIZE = 2.6; // scene units the model's largest dimension maps to
+const GEOM_DEBOUNCE_MS = 150; // trailing debounce for slider-driven rebuilds
 
 function createDotGrid(size, step, mode = "solid") {
   const positions = [];
@@ -76,6 +77,145 @@ const AXIS_DIRS = {
 
 const easeInOut = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
 
+// Geometry identity: everything about `params` EXCEPT appearance-only `color`,
+// plus the template id. Two param sets with the same key produce the same raw
+// mesh set, so a color swap (or a render-mode toggle) never re-runs the builder
+// or the vertex weld — it only re-styles from cache.
+function geomKeyFor(template, params) {
+  const { color, ...geom } = params || {};
+  return `${template.id}|${JSON.stringify(geom)}`;
+}
+
+// Dispose a previous BUILD completely (raw geometry, welded edge geometry, any
+// baked geometry, and per-part edge-line materials), then detach its model.
+// Shared singleton materials (solid/wireFill) are left alone by design.
+function disposeBuild(build, wrapper) {
+  if (!build) return;
+  for (const part of build.parts) {
+    if (part.rawGeometry) part.rawGeometry.dispose();
+    if (part.edgesGeometry) part.edgesGeometry.dispose();
+    const baked = part.mesh.userData.bakedGeometry;
+    if (baked) baked.dispose();
+    const line = part.mesh.userData.edgeLine;
+    if (line && line.material) line.material.dispose();
+  }
+  if (build.model && build.model.parent) {
+    build.model.parent.remove(build.model);
+  } else if (wrapper) {
+    clearGroup(wrapper);
+  }
+}
+
+// BUILD phase: run the builder once, keep the raw un-styled model plus a welded
+// EdgesGeometry per mesh, and record fit-to-view transform. No NPR / materials
+// happen here — that is the STYLE phase's job. Result cached on buildRef.
+function runBuild(s, template, params, geomKey, buildRef) {
+  const { wrapper } = s;
+  disposeBuild(buildRef.current, wrapper);
+  buildRef.current = null;
+
+  const model = template.builder(params);
+  model.updateMatrixWorld(true);
+
+  // fit: largest dimension → TARGET_SIZE scene units, resting on y=0
+  const bbox = new THREE.Box3().setFromObject(model);
+  const dims = new THREE.Vector3();
+  bbox.getSize(dims);
+  const maxDim = Math.max(dims.x, dims.y, dims.z, 1);
+  const scale = TARGET_SIZE / maxDim;
+  const center = new THREE.Vector3();
+  bbox.getCenter(center);
+  const explodeScale = maxDim * 0.001; // explode offsets are ~mm-scale
+
+  const parts = [];
+  model.traverse((child) => {
+    if (!child.isMesh) return;
+    child.userData.explodeBase = [child.position.x, child.position.y, child.position.z];
+    child.userData.explodeScale = explodeScale * 25;
+    const rawGeometry = child.geometry;
+    // Weld once: EdgesGeometry from the raw mesh is identical to the baked one
+    // (baked is a non-indexed clone), so wire↔solid flips reuse this geometry.
+    const seed = makeEdgeLines(rawGeometry, "#000000");
+    const edgesGeometry = seed.geometry;
+    seed.material.dispose();
+    child.userData.rawGeometry = rawGeometry;
+    child.userData.bakedGeometry = null;
+    child.userData.edgeLine = null;
+    parts.push({
+      mesh: child,
+      rawGeometry,
+      edgesGeometry,
+      matKey: child.userData.matKey,
+      shadeScale: child.userData.shadeScale ?? 1,
+      worldMatrix: child.matrixWorld.clone()
+    });
+  });
+
+  wrapper.add(model);
+  wrapper.scale.setScalar(scale);
+  wrapper.position.set(-center.x * scale, -bbox.min.y * scale, -center.z * scale);
+
+  buildRef.current = { geomKey, templateId: template.id, model, parts };
+}
+
+// STYLE phase: apply solid (NPR bake + solid material + colored edges) or wire
+// (wireFill material + amber edges) from the cached BUILD. Never re-runs the
+// builder or the weld; the NPR bake always reads the cached RAW geometry so a
+// color change never bakes on top of a previous bake.
+function runStyle(s, params, renderMode, buildRef, renderModeRef) {
+  const build = buildRef.current;
+  if (!build) return;
+  const { scene, groundSolid, groundWire } = s;
+  renderModeRef.current = renderMode;
+  const isWire = renderMode === "wire";
+
+  for (const part of build.parts) {
+    const child = part.mesh;
+    // color is an appearance-only param: prefer the live value, fall back to
+    // whatever the builder stamped on this mesh at build time.
+    const colorKey = params.color || part.matKey || "gray";
+
+    // drop the previous edge overlay WITHOUT disposing the cached edge geometry
+    const prevLine = child.userData.edgeLine;
+    if (prevLine) {
+      child.remove(prevLine);
+      prevLine.material.dispose();
+      child.userData.edgeLine = null;
+    }
+
+    let edgeColor;
+    if (isWire) {
+      if (child.userData.bakedGeometry) {
+        child.userData.bakedGeometry.dispose();
+        child.userData.bakedGeometry = null;
+      }
+      child.geometry = part.rawGeometry;
+      child.material = wireFillMaterial();
+      edgeColor = edgePalette.wirePanel;
+    } else {
+      const base = LIT_COLORS[colorKey] || LIT_COLORS.gray;
+      const baked = bakeAxisNPR(part.rawGeometry, part.worldMatrix, base, part.shadeScale);
+      if (child.userData.bakedGeometry) child.userData.bakedGeometry.dispose();
+      child.userData.bakedGeometry = baked;
+      child.geometry = baked;
+      child.material = solidMaterial();
+      edgeColor = edgePalette[colorKey] || "#222222";
+    }
+
+    const line = new THREE.LineSegments(
+      part.edgesGeometry,
+      new THREE.LineBasicMaterial({ color: edgeColor })
+    );
+    line.raycast = () => {};
+    child.add(line);
+    child.userData.edgeLine = line;
+  }
+
+  scene.background = new THREE.Color(isWire ? palette.black : palette.bg);
+  groundSolid.visible = !isWire;
+  groundWire.visible = isWire;
+}
+
 /**
  * props:
  *   template  — manifest with .builder(params) → THREE.Group (mm)
@@ -89,6 +229,7 @@ const Viewer = forwardRef(function Viewer({ template, params, renderMode, explod
   const camTweenRef = useRef(null);
   const explodeRef = useRef({ current: 0, target: 0 });
   const renderModeRef = useRef(renderMode);
+  const buildRef = useRef(null); // cached BUILD output (raw geoms + welded edges)
 
   useImperativeHandle(ref, () => ({
     snap(key) {
@@ -226,6 +367,8 @@ const Viewer = forwardRef(function Viewer({ template, params, renderMode, explod
       cancelAnimationFrame(raf);
       observer.disconnect();
       window.removeEventListener("resize", resize);
+      disposeBuild(buildRef.current, wrapper);
+      buildRef.current = null;
       clearGroup(wrapper);
       controls.dispose();
       renderer.dispose();
@@ -236,60 +379,31 @@ const Viewer = forwardRef(function Viewer({ template, params, renderMode, explod
     };
   }, []);
 
-  // --- rebuild the model on template/params/mode changes ---------------------
+  // --- rebuild / restyle on template/params/mode changes ---------------------
+  // BUILD (builder + weld) is keyed on geometry-affecting params; STYLE (NPR
+  // bake + materials + edges) runs from cache. Slider-driven geometry edits are
+  // debounced; template swaps, render-mode toggles, and color-only changes
+  // apply immediately.
   useEffect(() => {
     const s = stateRef.current;
-    if (!s || !template) return;
-    const { scene, wrapper, groundSolid, groundWire } = s;
-    renderModeRef.current = renderMode;
-    const isWire = renderMode === "wire";
+    if (!s || !template) return undefined;
 
-    clearGroup(wrapper);
+    const geomKey = geomKeyFor(template, params);
+    const build = buildRef.current;
+    const needBuild = !build || build.geomKey !== geomKey;
+    const templateChanged = !build || build.templateId !== template.id;
 
-    const model = template.builder(params);
-    model.updateMatrixWorld(true);
+    const commit = () => {
+      if (needBuild) runBuild(s, template, params, geomKey, buildRef);
+      runStyle(s, params, renderMode, buildRef, renderModeRef);
+    };
 
-    // fit: largest dimension → TARGET_SIZE scene units, resting on y=0
-    const bbox = new THREE.Box3().setFromObject(model);
-    const dims = new THREE.Vector3();
-    bbox.getSize(dims);
-    const maxDim = Math.max(dims.x, dims.y, dims.z, 1);
-    const scale = TARGET_SIZE / maxDim;
-    const center = new THREE.Vector3();
-    bbox.getCenter(center);
-
-    const explodeScale = maxDim * 0.001; // explode offsets are ~mm-scale
-
-    const meshes = [];
-    model.traverse((child) => {
-      if (child.isMesh) meshes.push(child);
-    });
-    for (const child of meshes) {
-      child.userData.explodeBase = [child.position.x, child.position.y, child.position.z];
-      child.userData.explodeScale = explodeScale * 25;
-      const base = LIT_COLORS[child.userData.matKey] || LIT_COLORS.gray;
-      const shadeScale = child.userData.shadeScale ?? 1;
-      if (isWire) {
-        child.material = wireFillMaterial();
-        child.add(makeEdgeLines(child.geometry, edgePalette.wirePanel));
-      } else {
-        const baked = bakeAxisNPR(child.geometry, child.matrixWorld, base, shadeScale);
-        child.geometry.dispose();
-        child.geometry = baked;
-        child.material = solidMaterial();
-        child.add(
-          makeEdgeLines(child.geometry, edgePalette[child.userData.matKey] || "#222222")
-        );
-      }
+    if (needBuild && !templateChanged) {
+      const timer = setTimeout(commit, GEOM_DEBOUNCE_MS);
+      return () => clearTimeout(timer);
     }
-
-    wrapper.add(model);
-    wrapper.scale.setScalar(scale);
-    wrapper.position.set(-center.x * scale, -bbox.min.y * scale, -center.z * scale);
-
-    scene.background = new THREE.Color(isWire ? palette.black : palette.bg);
-    groundSolid.visible = !isWire;
-    groundWire.visible = isWire;
+    commit();
+    return undefined;
   }, [template, params, renderMode]);
 
   // --- exploded toggle -------------------------------------------------------

@@ -41,10 +41,46 @@ function buildExportGroup(template, params, { withColors = false } = {}) {
   return group;
 }
 
-/** Binary STL download (1 unit = 1 mm — slicer-ready). */
-export function exportSTL(template, params, name) {
-  const group = buildExportGroup(template, params);
-  const data = new STLExporter().parse(group, { binary: true });
+/**
+ * Guaranteed-manifold export mesh via manifold-3d. Resolves to a THREE.Mesh
+ * wrapping the watertight geometry, or null if the template has no manifold
+ * builder. Throws on any WASM/boolean failure so the caller can fall back.
+ * The WASM + builders are dynamically imported so they stay out of the main
+ * bundle until an STL export is actually requested.
+ */
+async function buildManifoldMesh(template, params) {
+  const [{ getManifoldModule, manifoldToGeometry }, { MANIFOLD_BUILDERS }] =
+    await Promise.all([
+      import("./manifold/index"),
+      import("./manifold/builders")
+    ]);
+  const builder = MANIFOLD_BUILDERS[template.id];
+  if (!builder) return null;
+  const mod = await getManifoldModule();
+  const solid = builder(mod, params);
+  const status = solid.status?.(); // "NoError" on success
+  if (status && status !== "NoError") {
+    throw new Error(`manifold status ${status}`);
+  }
+  const geometry = manifoldToGeometry(solid);
+  return new THREE.Mesh(geometry);
+}
+
+/**
+ * Binary STL download (1 unit = 1 mm — slicer-ready). Tries the guaranteed-
+ * manifold path first (real boolean solids); on any failure falls back to the
+ * legacy triangle-soup exporter.
+ */
+export async function exportSTL(template, params, name) {
+  let target;
+  try {
+    const mesh = await buildManifoldMesh(template, params);
+    target = mesh || buildExportGroup(template, params);
+  } catch (err) {
+    console.warn("Manifold STL export failed; using soup fallback.", err);
+    target = buildExportGroup(template, params);
+  }
+  const data = new STLExporter().parse(target, { binary: true });
   download(data, safeName(name, "stl"), "application/octet-stream");
 }
 

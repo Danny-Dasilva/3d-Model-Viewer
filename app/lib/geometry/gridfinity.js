@@ -9,15 +9,14 @@
 
 import * as THREE from "three";
 import {
-  roundedRectShape,
-  circleHole,
-  roundedRectHole,
+  roundedRectLoopXY,
+  circleLoopXY,
   footprintLoop,
   pushStrip,
   pushCap,
   pushAnnulus,
-  geometryFromPositions,
-  platedCapGeometry
+  pushCapWithHoles,
+  geometryFromPositions
 } from "./util";
 
 const PITCH = 42;
@@ -64,11 +63,14 @@ function mesh(geometry, matKey, explode) {
 /** One base foot (shared geometry, translated per cell by the caller). */
 function footGeometry(magnetHoles) {
   const positions = [];
+  // Top ring sits 0.01mm below BASE_H so the up-facing cap that closes the foot
+  // shell doesn't z-fight the body slab's down-facing cap at BASE_H.
+  const topY = BASE_H - 0.01;
   const profile = [
     { inset: BASE_INSET, y: 0 },
     { inset: 2.15, y: 0.8 },
     { inset: 2.15, y: 2.6 },
-    { inset: 0, y: BASE_H }
+    { inset: 0, y: topY }
   ];
   const loops = profile.map((p) =>
     footprintLoop(CELL_TOP, CELL_TOP, CELL_R, p.inset, p.y)
@@ -76,20 +78,24 @@ function footGeometry(magnetHoles) {
   for (let i = 0; i < loops.length - 1; i += 1) {
     pushStrip(positions, loops[i], loops[i + 1]);
   }
-  const walls = geometryFromPositions(positions);
+  // Close the previously open foot top with an up-facing cap. It reuses the top
+  // strip's ring (same loop points) so it welds shut instead of leaving a seam.
+  pushCap(positions, loops[loops.length - 1], true);
 
-  // Bottom cap — with optional magnet holes punched through it.
+  // Bottom cap — same sampled outline as the bottom strip ring (welds shut),
+  // with hole loops matching the bore-wall sampling when magnets are on.
   const w = CELL_TOP - 2 * BASE_INSET;
-  const shape = roundedRectShape(w, w, CELL_R - BASE_INSET);
+  const outer = roundedRectLoopXY(w, w, CELL_R - BASE_INSET);
+  const holes = [];
   if (magnetHoles) {
     for (const sx of [-1, 1]) {
       for (const sy of [-1, 1]) {
-        shape.holes.push(circleHole(sx * MAGNET_POS, sy * MAGNET_POS, MAGNET_R));
+        holes.push(circleLoopXY(sx * MAGNET_POS, sy * MAGNET_POS, MAGNET_R));
       }
     }
   }
-  const cap = platedCapGeometry(shape, 0, false);
-  return { walls, cap };
+  pushCapWithHoles(positions, outer, holes, 0, false);
+  return geometryFromPositions(positions);
 }
 
 /**
@@ -146,17 +152,14 @@ export function buildGridfinityBin(p) {
   const H = units * UNIT_H;
 
   // --- base feet, one per cell ------------------------------------------
-  const { walls: footWalls, cap: footCap } = footGeometry(magnets);
+  const footGeom = footGeometry(magnets);
   for (let i = 0; i < gridX; i += 1) {
     for (let j = 0; j < gridY; j += 1) {
       const cx = (i - (gridX - 1) / 2) * PITCH;
       const cz = (j - (gridY - 1) / 2) * PITCH;
-      const foot = mesh(footWalls.clone(), matKey, [0, -22, 0]);
+      const foot = mesh(footGeom.clone(), matKey, [0, -22, 0]);
       foot.position.set(cx, 0, cz);
       group.add(foot);
-      const cap = mesh(footCap.clone(), matKey, [0, -22, 0]);
-      cap.position.set(cx, 0, cz);
-      group.add(cap);
       if (magnets) {
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
@@ -179,8 +182,7 @@ export function buildGridfinityBin(p) {
       }
     }
   }
-  footWalls.dispose();
-  footCap.dispose();
+  footGeom.dispose();
 
   // --- body ----------------------------------------------------------------
   const positions = [];
@@ -217,21 +219,26 @@ export function buildGridfinityBin(p) {
     const cavity = mesh(geometryFromPositions(cav), matKey, null);
     group.add(cavity);
 
-    // dividers
+    // dividers — sunk 0.15mm into the floor and extended 0.15mm into each side
+    // wall along their long axis so intersections are solid overlaps, not
+    // coplanar contacts (which cause z-fighting and boolean ambiguity).
     const innerW = W - 2 * wt;
     const innerD = D - 2 * wt;
     const divT = 1.2;
+    const sink = 0.15;
     const divH = H - floorTop - (withLip ? 0.4 : 0);
+    const divHb = divH + sink; // grow downward into the floor
+    const divYc = floorTop - sink + divHb / 2; // center keeps the top at floorTop+divH
     for (let i = 1; i < divX; i += 1) {
       const x = -innerW / 2 + (innerW / divX) * i;
-      const g = new THREE.BoxGeometry(divT, divH, innerD);
-      g.translate(x, floorTop + divH / 2, 0);
+      const g = new THREE.BoxGeometry(divT, divHb, innerD + 2 * sink);
+      g.translate(x, divYc, 0);
       group.add(mesh(g, matKey, [0, 30, 0]));
     }
     for (let j = 1; j < divY; j += 1) {
       const z = -innerD / 2 + (innerD / divY) * j;
-      const g = new THREE.BoxGeometry(innerW, divH, divT);
-      g.translate(0, floorTop + divH / 2, z);
+      const g = new THREE.BoxGeometry(innerW + 2 * sink, divHb, divT);
+      g.translate(0, divYc, z);
       group.add(mesh(g, matKey, [0, 30, 0]));
     }
   }
@@ -253,26 +260,29 @@ export function buildGridfinityBaseplate(p) {
   const D = gridY * PITCH;
   const T = BASE_H + 0.25; // plate height: socket profile + thin floor
 
-  const openW = CELL_TOP + GAP; // 42.0 socket opening
+  const openW = CELL_TOP + GAP / 2; // 41.75 opening → 0.25mm web between cells
   const openR = CELL_R + 0.25;
 
-  // top cap with per-cell rounded-square openings
-  const topShape = roundedRectShape(W, D, 4);
+  // Plate (outer wall + bottom + top cap with per-cell openings) as ONE welded
+  // shell: the top cap is triangulated from the SAME sampled loops as the
+  // socket rings and outer wall, so every seam closes.
+  const plate = [];
+  const out = (inset, y) => footprintLoop(W, D, 4, inset, y);
   const centers = [];
+  const holeLoops = [];
   for (let i = 0; i < gridX; i += 1) {
     for (let j = 0; j < gridY; j += 1) {
       const cx = (i - (gridX - 1) / 2) * PITCH;
       const cz = (j - (gridY - 1) / 2) * PITCH;
       centers.push([cx, cz]);
-      // shape-space y maps to -z (footprintLoop convention)
-      topShape.holes.push(roundedRectHole(cx, -cz, openW, openW, openR));
+      holeLoops.push(
+        roundedRectLoopXY(openW, openW, openR).map((pt) =>
+          pt.clone().set(pt.x + cx, pt.y - cz)
+        )
+      );
     }
   }
-  group.add(mesh(platedCapGeometry(topShape, T, true), matKey, null));
-
-  // plate outer wall + bottom
-  const plate = [];
-  const out = (inset, y) => footprintLoop(W, D, 4, inset, y);
+  pushCapWithHoles(plate, roundedRectLoopXY(W, D, 4), holeLoops, T, true);
   pushStrip(plate, out(0, 0), out(0, T));
   pushCap(plate, out(0, 0), false);
   group.add(mesh(geometryFromPositions(plate), matKey, null));

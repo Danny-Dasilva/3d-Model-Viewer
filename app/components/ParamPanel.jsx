@@ -6,13 +6,17 @@
 
 import { isParamVisible, coerceParam } from "../lib/templates";
 
-function NumberParam({ param, value, onChange }) {
+function NumberParam({ param, value, values, onChange }) {
   const hasRange = param.min !== undefined && param.max !== undefined;
+  const hint = typeof param.hint === "function" ? param.hint(value, values) : null;
   return (
     <label className="pv-param">
       <span className="pv-param-label">
         {param.label}
-        {param.unit ? <em className="pv-param-unit">{param.unit}</em> : null}
+        <span className="pv-param-meta">
+          {hint ? <b className="pv-param-hint">{hint}</b> : null}
+          {param.unit ? <em className="pv-param-unit">{param.unit}</em> : null}
+        </span>
       </span>
       <span className="pv-param-controls">
         {hasRange ? (
@@ -106,7 +110,13 @@ export default function ParamPanel({ template, values, onChange, readOnly }) {
                 );
               }
               return (
-                <NumberParam key={param.key} param={param} value={value} onChange={onParamChange} />
+                <NumberParam
+                  key={param.key}
+                  param={param}
+                  value={value}
+                  values={values}
+                  onChange={onParamChange}
+                />
               );
             })}
           </section>

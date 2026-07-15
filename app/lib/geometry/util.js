@@ -130,6 +130,38 @@ export function pushAnnulus(positions, outer, inner, facingUp) {
   }
 }
 
+/**
+ * Sampled circle loop in shape space (XY), clockwise, matching the 24-segment
+ * sampling of boreGeometry rings so cap holes weld shut against bore walls.
+ */
+export function circleLoopXY(cx, cy, radius, segs = 24) {
+  const pts = [];
+  for (let i = 0; i < segs; i += 1) {
+    const a = (i / segs) * Math.PI * 2;
+    pts.push(new THREE.Vector2(cx + radius * Math.cos(a), cy - radius * Math.sin(a)));
+  }
+  return pts;
+}
+
+/**
+ * Flat cap with holes at height y, built from EXPLICIT sampled loops (shape
+ * space XY, mapped to world (x, y, -Y)) so its boundary vertices coincide
+ * with strip rings / bore walls and weld shut — unlike ShapeGeometry, which
+ * resamples outlines. outer2D must be CCW.
+ */
+export function pushCapWithHoles(positions, outer2D, holes2D, y, facingUp) {
+  const tris = THREE.ShapeUtils.triangulateShape(outer2D, holes2D);
+  const all = outer2D.concat(...holes2D);
+  for (const t of tris) {
+    const [i0, i1, i2] = facingUp ? [t[0], t[1], t[2]] : [t[2], t[1], t[0]];
+    positions.push(
+      all[i0].x, y, -all[i0].y,
+      all[i1].x, y, -all[i1].y,
+      all[i2].x, y, -all[i2].y
+    );
+  }
+}
+
 /** Wrap a positions array into a BufferGeometry (non-indexed, no normals). */
 export function geometryFromPositions(positions) {
   const g = new THREE.BufferGeometry();

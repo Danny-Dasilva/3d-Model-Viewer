@@ -45,6 +45,7 @@ export function toBase64Url(value) {
 // Best-effort per-instance token cache. Survives across requests within one
 // warm serverless instance; a cold start simply mints a fresh token.
 let _token = null; // { accessToken: string, exp: number(ms epoch) }
+let _tokenPromise = null; // in-flight mint shared by concurrent callers
 
 /**
  * Fetch (and cache) a 2-legged client-credentials token.
@@ -54,8 +55,12 @@ let _token = null; // { accessToken: string, exp: number(ms epoch) }
  */
 export async function getApsToken(scope = APS_SCOPES) {
   const now = Date.now();
-  if (_token && now < _token.exp - 60_000) return _token.accessToken;
+if (_token && now < _token.exp - 60_000) return _token.accessToken;
+// De-dupe concurrent mints: all callers at cold start / expiry share one
+// in-flight request instead of each fetching their own token.
+  if (_tokenPromise) return _tokenPromise;
 
+  _tokenPromise = (async () => {
   const basic = Buffer.from(
     `${process.env.APS_CLIENT_ID}:${process.env.APS_CLIENT_SECRET}`
   ).toString("base64");
@@ -77,9 +82,16 @@ export async function getApsToken(scope = APS_SCOPES) {
   const json = await res.json();
   _token = {
     accessToken: json.access_token,
-    exp: now + json.expires_in * 1000
+    exp: Date.now() + json.expires_in * 1000
   };
   return _token.accessToken;
+})();
+
+  try {
+    return await _tokenPromise;
+  } finally {
+    _tokenPromise = null;
+  }
 }
 
 /**

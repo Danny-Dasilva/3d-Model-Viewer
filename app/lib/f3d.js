@@ -24,6 +24,43 @@ const NOISE_NAMES = new Set([
 const USER_PARAM_MARKER = 'User Parameter';
 const isName = (s) => IDENT_RE.test(s) && !INTERNAL_ID_RE.test(s) && !NOISE_NAMES.has(s);
 
+// A bare unit token that Fusion writes between a marker and the parameter name.
+const UNIT_RE = /^(mm|cm|in|deg)$/;
+// A geometry/feature context run. A numeric run directly preceded by one of these
+// is a sketch/feature dimension (e.g. "5 mm" after "Sketch"), NOT a user-parameter
+// value — the classic cross-boundary trap that made nestingDepth mine "5 mm".
+const FEATURE_RE = /^(fx:|Sketch|Extrude|Revolve|Sweep|Loft|Fillet|Chamfer|Mirror|Pattern|Hole|Thread|Shell|Draft|Rib|Web|Coil|Pipe|Thicken|Split|Combine|Move|Plane|Axis)\b/i;
+const DIMENSION_RE = /Dimension/i;
+const isFeatureCtx = (s) => FEATURE_RE.test(s) || DIMENSION_RE.test(s);
+const isNumericRun = (s) => VALUE_RE.test(s) && /\d/.test(s);
+const isExprRun = (s) => /[*/]/.test(s) || / [+-] /.test(s) || /^-[A-Za-z]/.test(s);
+
+/**
+ * Classify a parameter name into a unit class from its naming convention.
+ * Counts (slotsWide/High/Deep, *Count) must never carry a length unit; length
+ * params (*Width/*Depth/*Diameter/*Thiccness/*Dimension/...) expect mm.
+ * @param {string} name
+ * @returns {'count'|'length'|'angle'|'unknown'}
+ */
+function unitClassOf(name) {
+  if (/^slots(Wide|High|Deep)$/i.test(name) || /(Count|Qty|Number|Num)$/i.test(name)
+      || /^num[A-Z]/.test(name)) return 'count';
+  if (/(Angle|Rotation)$/i.test(name)) return 'angle';
+  if (/(Width|Depth|Diameter|Thicc?ness|Dimension|Radius|Height|Fillet|Clearance|Length|Offset|Distance|Gap|Margin)$/i.test(name)) return 'length';
+  return 'unknown';
+}
+
+/**
+ * Unit class of a resolved value's unit token.
+ * @param {string|null} unit
+ * @returns {'count'|'length'|'angle'}
+ */
+function valueClassOf(unit) {
+  if (!unit) return 'count'; // unitless -> count / ratio
+  if (unit === 'deg') return 'angle';
+  return 'length'; // mm | cm | in
+}
+
 /**
  * Parse a Fusion 360 .f3d file entirely in the browser.
  *
@@ -32,7 +69,7 @@ const isName = (s) => IDENT_RE.test(s) && !INTERNAL_ID_RE.test(s) && !NOISE_NAME
  *   ok: boolean,
  *   error?: string,
  *   previewPng: Uint8Array | null,
- *   parameters: Array<{name: string, value: number|null, unit: string|null, raw: string|null}>,
+ *   parameters: Array<{name: string, value: number|null, unit: string|null, raw: string|null, confidence: number}>,
  *   expressions: string[],
  *   configurationCount: number,
  *   bodyCount: number,
@@ -203,60 +240,183 @@ function extractUtf16Runs(data) {
 /**
  * Mine user parameters and expressions from ordered UTF-16 string runs.
  *
- * Fusion stores the authoritative user-parameter names as a contiguous block of
- * identifier runs (interleaved with internal dNN dimension ids) that precedes the
- * first geometry blob (BREP/.smb). Numeric values live in separate records of the
- * form [name][value]['User Parameter'] scattered among model-feature noise. We use
- * the definition block for names and the marker records for values, then union in
- * any additional names referenced by expression strings.
+ * Layout (observed in real .f3d BulkStreams). Names are first listed as a
+ * contiguous definition block of identifier runs (interleaved with internal dNN
+ * ids) that precedes the first geometry blob — this gives the authoritative
+ * order. Each user parameter then has one 'User Parameter' marker record laid out
+ * as:  [value] 'User Parameter' [unit] [name]  — the resolved value precedes the
+ * marker, the name follows it.
+ *
+ * The previous greedy scan bled across record boundaries (binding one record's
+ * value to a neighbor's name) and had no exclusivity, so magnetDiameter grabbed
+ * 2.4 while 6.5 was orphaned. This replacement segments by markers, collects both
+ * the before-marker and after-name numeric candidates per record (excluding
+ * sketch/feature dimensions and operator expressions), and resolves a strict
+ * one-to-one assignment: values are keyed by byte offset so each binds at most
+ * one name, count-class names can never take a length value, and a
+ * constraint-propagation solve binds the fully-forced (single-candidate) names
+ * first so a contested neighbor is left unbound rather than stealing a value.
  *
  * @param {Array<{text: string, offset: number}>} runs
  * @returns {{parameters: Array<object>, expressions: string[]}}
  */
 function mineParameters(runs) {
-  // 1. Authoritative name list: identifiers before the first geometry blob run.
+  const n = runs.length;
+
+  // 1. Authoritative name order: identifiers before the first geometry blob run.
   let blobIdx = runs.findIndex((r) => /BREP\.|\.smb/i.test(r.text));
-  if (blobIdx < 0) blobIdx = runs.length;
+  if (blobIdx < 0) blobIdx = n;
   const order = [];
+  const defIndex = new Map();
   const paramSet = new Set();
   for (let i = 0; i < blobIdx; i++) {
     const t = runs[i].text;
-    if (isName(t) && !paramSet.has(t)) { paramSet.add(t); order.push(t); }
+    if (isName(t) && !paramSet.has(t)) { defIndex.set(t, order.length); paramSet.add(t); order.push(t); }
   }
-  const looseFallback = paramSet.size === 0;
 
-  const rawByName = new Map(); // name -> raw value string
+  // 2. Marker segmentation: one record per 'User Parameter' marker, bounded by
+  //    its neighbors. The name is the first identifier after the marker (past the
+  //    bare unit token); value candidates are drawn strictly within the record.
+  const markerIdxs = [];
+  for (let i = 0; i < n; i++) if (runs[i].text === USER_PARAM_MARKER) markerIdxs.push(i);
 
-  // 2. Attach values from [name][value]['User Parameter'] marker records.
-  for (let idx = 0; idx < runs.length; idx++) {
-    if (runs[idx].text !== USER_PARAM_MARKER) continue;
-    const markerOffset = runs[idx].offset;
+  const records = [];
+  for (let m = 0; m < markerIdxs.length; m++) {
+    const markerIdx = markerIdxs[m];
+    const prevMi = m > 0 ? markerIdxs[m - 1] : -1;
+    const nextMi = m + 1 < markerIdxs.length ? markerIdxs[m + 1] : n;
 
-    // The value (if any) is the run immediately before the marker: a string that
-    // carries a digit but is not itself a parameter name.
-    let value = null;
-    const prev = runs[idx - 1];
-    if (prev && prev.text !== USER_PARAM_MARKER && /\d/.test(prev.text)
-        && !paramSet.has(prev.text)) {
-      value = prev.text.trim();
-    }
-
-    // The name is the nearest preceding known parameter (within 6 runs / 400 bytes).
-    // Restricting to the known set avoids grabbing model-feature dimensions
-    // (TaperAngle, Side1Offset, ...) that also sit near markers.
-    let name = null;
-    for (let k = idx - 1; k >= 0 && k >= idx - 6; k--) {
-      if (markerOffset - runs[k].offset > 400) break;
+    // Name: first identifier run after the marker (skipping a bare unit token).
+    let nameIdx = -1;
+    for (let k = markerIdx + 1; k < nextMi; k++) {
       const t = runs[k].text;
-      if (paramSet.has(t)) { name = t; break; }
-      if (looseFallback && isName(t)) { name = t; break; }
+      if (UNIT_RE.test(t)) continue;
+      if (isName(t)) { nameIdx = k; break; }
     }
-    if (!name) continue;
-    if (looseFallback && !paramSet.has(name)) { paramSet.add(name); order.push(name); }
-    if (value && !rawByName.has(name)) rawByName.set(name, value);
+    if (nameIdx < 0) continue;
+    records.push({ markerIdx, nameIdx, prevMi, nextMi, name: runs[nameIdx].text });
   }
 
-  // 3. Expression strings + any parameter names they reference.
+  // 3. Per-record value candidates (before-marker + after-name), one-to-one keyed
+  //    by byte offset. Each candidate carries a score; feature-context numerics
+  //    (sketch dimensions) and operator expressions are rejected.
+  //
+  // The layout packs a parameter's value tightly against its marker/name, so the
+  // scan windows are deliberately narrow: a numeric only counts as this record's
+  // value when it sits within a few runs and a small byte gap of the anchor. That
+  // is what stops a distant feature-block numeric (e.g. a Sweep's "1.00") from
+  // masquerading as nestingClearance's value.
+  const MAX_GAP = 4000; // score-normalization ceiling
+  const BEFORE_GAP = 160; // bytes: value directly precedes the marker
+  const AFTER_GAP = 260; // bytes: value directly follows the name
+  const STEP_CAP = 4; // runs to look past intervening noise before giving up
+  const scanBack = (fromIdx, stopIdx, refOffset) => {
+    for (let k = fromIdx, steps = 0; k > stopIdx && steps < STEP_CAP; k--, steps++) {
+      if (refOffset - runs[k].offset > BEFORE_GAP) break;
+      const t = runs[k].text;
+      if (!isNumericRun(t) || isExprRun(t)) continue;
+      if (k > 0 && isFeatureCtx(runs[k - 1].text)) continue; // sketch dimension
+      return k;
+    }
+    return -1;
+  };
+  const scanFwd = (fromIdx, stopIdx, refOffset) => {
+    for (let k = fromIdx, steps = 0; k < stopIdx && steps < STEP_CAP; k++, steps++) {
+      if (runs[k].offset - refOffset > AFTER_GAP) break;
+      const t = runs[k].text;
+      if (!isNumericRun(t) || isExprRun(t)) continue;
+      if (k > 0 && isFeatureCtx(runs[k - 1].text)) continue; // sketch dimension
+      return k;
+    }
+    return -1;
+  };
+
+  const makeCandidate = (runIdx, relation, rec) => {
+    const run = runs[runIdx];
+    const parsed = parseValue(run.text.trim());
+    const nameClass = unitClassOf(rec.name);
+    const valClass = valueClassOf(parsed.unit);
+    // Hard rule: a count never carries a length unit (kills slotsDeep <- "42 mm").
+    if (nameClass === 'count' && valClass === 'length') return null;
+    const refOffset = relation === 'before' ? runs[rec.markerIdx].offset : run.offset;
+    const byteDist = Math.abs(refOffset - run.offset);
+    const agree = nameClass !== 'unknown' && nameClass === valClass;
+    const lengthMismatch = nameClass === 'length' && valClass !== 'length';
+    const score = (relation === 'before' ? 1.0 : 0.7)
+      - Math.min(byteDist, MAX_GAP) / MAX_GAP * 0.3
+      + (agree ? 0.25 : 0)
+      - (lengthMismatch ? 0.3 : 0);
+    return {
+      key: run.offset, raw: run.text.trim(), value: parsed.value, unit: parsed.unit,
+      relation, score, agree, lengthMismatch,
+    };
+  };
+
+  for (const rec of records) {
+    const cands = [];
+    const bIdx = scanBack(rec.markerIdx - 1, rec.prevMi, runs[rec.markerIdx].offset);
+    if (bIdx >= 0) { const c = makeCandidate(bIdx, 'before', rec); if (c) cands.push(c); }
+    const aIdx = scanFwd(rec.nameIdx + 1, rec.nextMi, runs[rec.nameIdx].offset);
+    if (aIdx >= 0 && (bIdx < 0 || runs[aIdx].offset !== runs[bIdx].offset)) {
+      const c = makeCandidate(aIdx, 'after', rec); if (c) cands.push(c);
+    }
+    rec.cands = cands;
+  }
+
+  // 4. One-to-one assignment by constraint propagation. Each round, every record
+  //    that currently has exactly one available candidate (a forced binding) is
+  //    assigned as a batch — resolving intra-batch collisions by score — before
+  //    any multi-candidate record competes. This keeps a singly-valued name (its
+  //    only value taken by a neighbor before it could bind) from being starved:
+  //    nestingDepth and nestingClearance each claim their unique value while the
+  //    doubly-valued nestingRimWidth is deferred and ends up unbound. When no
+  //    forced record remains, the single highest-scoring candidate is assigned.
+  const usedKeys = new Set();
+  const assigned = new Map(); // record -> candidate
+  const pending = new Set(records);
+  while (pending.size) {
+    const avail = new Map(); // record -> available candidates
+    for (const rec of pending) {
+      const a = rec.cands.filter((c) => !usedKeys.has(c.key));
+      if (a.length) avail.set(rec, a);
+    }
+    if (!avail.size) break; // remaining records have no options -> null
+
+    const forced = [...avail.entries()]
+      .filter(([, a]) => a.length === 1)
+      .map(([rec, a]) => ({ rec, cand: a[0] }))
+      .sort((x, y) => y.cand.score - x.cand.score);
+    if (forced.length) {
+      for (const { rec, cand } of forced) {
+        if (usedKeys.has(cand.key)) continue; // claimed by a higher-score peer
+        assigned.set(rec, cand);
+        usedKeys.add(cand.key);
+        pending.delete(rec);
+      }
+      continue;
+    }
+
+    // No forced record: take the globally best-scoring available candidate.
+    let bestRec = null, bestCand = null;
+    for (const [rec, a] of avail) {
+      const b = a.reduce((p, q) => (q.score > p.score ? q : p));
+      if (!bestCand || b.score > bestCand.score) { bestRec = rec; bestCand = b; }
+    }
+    assigned.set(bestRec, bestCand);
+    usedKeys.add(bestCand.key);
+    pending.delete(bestRec);
+  }
+
+  // Collect resolved bindings; register any marker names missing from the def
+  // block, keeping definition order as the primary sort.
+  const boundByName = new Map(); // name -> candidate
+  for (const rec of records) {
+    if (!paramSet.has(rec.name)) { defIndex.set(rec.name, order.length); paramSet.add(rec.name); order.push(rec.name); }
+    const cand = assigned.get(rec);
+    if (cand && !boundByName.has(rec.name)) boundByName.set(rec.name, cand);
+  }
+
+  // 5. Expression strings + any parameter names they reference.
   const expressions = [];
   const seenExpr = new Set();
   for (const run of runs) {
@@ -274,11 +434,25 @@ function mineParameters(runs) {
     }
   }
 
-  // 4. Assemble parameters in first-seen order.
+  // 6. Assemble parameters in definition order, each with a scrape confidence.
   const parameters = order.map((name) => {
-    const raw = rawByName.get(name) || null;
-    const parsed = parseValue(raw);
-    return { name, value: parsed.value, unit: parsed.unit, raw };
+    const cand = boundByName.get(name) || null;
+    if (!cand) return { name, value: null, unit: null, raw: null, confidence: 0 };
+    const wasUnique = records.some((r) => r.name === name
+      && r.cands.length === 1 && r.cands[0].key === cand.key);
+    let confidence = 0.4
+      + (cand.relation === 'before' ? 0.35 : 0.2)
+      + (cand.agree ? 0.2 : 0)
+      - (cand.lengthMismatch ? 0.25 : 0)
+      + (wasUnique ? 0.1 : 0);
+    confidence = Math.max(0, Math.min(1, confidence));
+    return {
+      name,
+      value: cand.value,
+      unit: cand.unit,
+      raw: cand.raw,
+      confidence: Math.round(confidence * 100) / 100,
+    };
   });
 
   return { parameters, expressions };

@@ -15,7 +15,13 @@ import crypto from "node:crypto";
  * @returns {boolean}
  */
 export function onshapeConfigured() {
-  return Boolean(process.env.ONSHAPE_ACCESS_KEY && process.env.ONSHAPE_SECRET_KEY);
+  // Disabled by default: requires an explicit ONSHAPE_ENABLED=true opt-in on
+  // top of the API keys so a deployed instance never exposes the connector
+  // unintentionally.
+  return (
+    process.env.ONSHAPE_ENABLED === "true" &&
+    Boolean(process.env.ONSHAPE_ACCESS_KEY && process.env.ONSHAPE_SECRET_KEY)
+  );
 }
 
 /** Resolve the Onshape base URL (no trailing slash). */
