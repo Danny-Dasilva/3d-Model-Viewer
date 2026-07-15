@@ -1,10 +1,17 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { Editor, makeStarter } from "../../page";
+import { ViewerApp } from "../../page";
+import { getTemplate, defaultParams } from "../../lib/templates";
 
 export default function PrivateProjectPage() {
   const { uuid } = useParams();
-  const project = { id: uuid, ...makeStarter("closet"), name: "Closet (remix)" };
-  return <Editor project={project} mode="private" />;
+  const template = getTemplate("gridfinity-bin");
+  const project = {
+    id: uuid,
+    name: `${template.name} (remix)`,
+    templateId: template.id,
+    params: defaultParams(template)
+  };
+  return <ViewerApp project={project} mode="private" />;
 }
